@@ -332,7 +332,9 @@ export async function reviewDelivery(
     if (proof.state === "success" && Number(context.split("/").at(-1)) > (latestRound?.number ?? 0)) return restore;
   }
   const trusted = policy?.trusted_submitters ?? config.review.trusted;
-  if (latestRound && stalled(current)) {
+  // Rewinding to a commit before the second round isn't a fix: that one is reviewed again in full.
+  const rewound = !!latestRound && stalled(current) && !descends(bare, latestRound.head, head);
+  if (latestRound && stalled(current) && !rewound) {
     // Two rounds in a row found blocking problems: there is no third. A newer commit with every finding answered goes on.
     if (latestRound.head === head) return { blocked: AGAIN };
     return unhandled(current);
@@ -348,7 +350,7 @@ export async function reviewDelivery(
 
   const signature = reviewSignature(reviewers);
   const efforts = reviewers.map((reviewer) => reviewer.effort ?? "high");
-  const previous = latestRound && reviewCovers(latestRound, reviewers, efforts) ? latestRound : undefined;
+  const previous = !rewound && latestRound && reviewCovers(latestRound, reviewers, efforts) ? latestRound : undefined;
   let since: string | undefined;
   if (previous) {
     try {
@@ -408,6 +410,15 @@ export async function reviewDelivery(
   await writeProof(options, pr.number, round, "success");
   const blocking = found.filter((finding) => finding.level === "block");
   return blocking.length ? blocking : unhandled(latestLedger);
+}
+
+function descends(bare: string, ancestor: string, head: string) {
+  try {
+    git(bare, "merge-base", "--is-ancestor", ancestor, head);
+    return true;
+  } catch {
+    return false; // not an ancestor, or no longer fetched at all
+  }
 }
 
 const AGAIN = "这个提交审查发现过挡上线的问题，修复或写明理由后推新提交再交付。";

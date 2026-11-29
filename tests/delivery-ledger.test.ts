@@ -152,6 +152,12 @@ console.log(JSON.stringify({findings}));
     pr.body = pr.body.replace(/处理：$/m, "处理：改了");
     assert.match(((await run()) as { blocked: string }).blocked, /推新提交/);
 
+    // Going back to a commit from before the second round is no fix: it is reviewed again in full.
+    const secondHead = pr.head.sha;
+    pr.head.sha = execFileSync("git", ["rev-parse", `${secondHead}~2`], { cwd: repo, encoding: "utf8" }).trim();
+    assert.deepEqual(await run(true), { changed: true });
+    pr.head.sha = secondHead;
+
     // A newer commit goes on once every finding is answered, without another review.
     pr.head.sha = commit("later.txt", "another try\n");
     pr.body = pr.body.replace(/处理：改了$/m, "处理：");
