@@ -69,7 +69,6 @@ function show(title: string) {
 }
 
 export default async function desktop({ hub, log, signal }: ChannelContext) {
-  const available = hasDesktop();
   while (!signal.aborted) {
     let card: Card | null;
     try {
@@ -85,7 +84,7 @@ export default async function desktop({ hub, log, signal }: ChannelContext) {
       await hub.delivered(card.id, card.version, card.ref);
       continue;
     }
-    if (!available) {
+    if (!hasDesktop()) {
       await hub.delivered(card.id, card.version, `skipped-${card.id}`);
       continue;
     }
