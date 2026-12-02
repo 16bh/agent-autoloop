@@ -6,7 +6,8 @@
 // back past it, can't list the finished runs of a single rule, or can't fall back to paging the state when no rule is
 // given. A machine holding only the owner's key is offered the source's emit and tell, and asking for one is taken as
 // the owner's key or ends the server instead of being refused. An answer carrying both a choice and a text of its own,
-// or neither of them, is passed on for the hub to make sense of.
+// or neither of them, is passed on for the hub to make sense of. A typo in an answer field reaches the hub and the
+// client sees success even though its typed answer was lost.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -94,6 +95,30 @@ test("a machine holding only the owner's key is offered no source tool, and aski
     mcp.send({ id: 4, method: "ping" });
     assert.deepEqual((await mcp.answered(4)).result, {}, "and the server is still answering");
     assert.deepEqual(calls, [], "nothing reached the hub");
+  } finally {
+    await mcp.close();
+  }
+});
+
+test("answer refuses an undeclared field before the call reaches the hub", async () => {
+  const calls: string[] = [];
+  const mcp = await connect((req, res) => {
+    calls.push(req.url!);
+    res.end(JSON.stringify({ ok: true }));
+  });
+  try {
+    mcp.send({
+      id: 2,
+      method: "tools/call",
+      params: { name: "answer", arguments: { card: 3, choice: 1, txt: "我写的回答" } },
+    });
+    assert.equal((await mcp.answered(2)).error?.code, -32602);
+    assert.deepEqual(calls, []);
+    mcp.send({ id: 3, method: "ping" });
+    assert.deepEqual((await mcp.answered(3)).result, {});
+    mcp.send({ id: 4, method: "tools/call", params: { name: "answer", arguments: { card: 3, choice: 1 } } });
+    assert.equal((await mcp.answered(4)).result.isError, undefined);
+    assert.deepEqual(calls, ["/v1/cards/3/answer"]);
   } finally {
     await mcp.close();
   }
