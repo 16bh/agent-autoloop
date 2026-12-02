@@ -3,9 +3,9 @@
 // title runs as AppleScript, or a title starting with a dash is read as an option (osascript runs what follows -e as script);
 // an update to a card notifies again; a computer with no way to notify, a notifier that fails or a title that can't be passed
 // to a program stops the channel, or isn't reported; a desktop that appears after the channel started is never noticed; a
-// slow notifier freezes the hub, which shares its process; init doesn't
-// set the channel up in both files, or changes a rules file already there; doctor says there's no channel when there is one,
-// or that one reaches you when none does, or says nothing of a channel where anyone can answer.
+// slow notifier freezes the hub, which shares its process; init doesn't set the channel up in both files, or changes a
+// rules file already there; doctor says there's no channel when there is one, or that one reaches you when none does, or
+// says nothing of a channel where anyone can answer.
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

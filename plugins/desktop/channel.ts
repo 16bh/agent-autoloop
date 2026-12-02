@@ -69,6 +69,7 @@ function show(title: string) {
 }
 
 export default async function desktop({ hub, log, signal }: ChannelContext) {
+  let available = false;
   while (!signal.aborted) {
     let card: Card | null;
     try {
@@ -84,7 +85,10 @@ export default async function desktop({ hub, log, signal }: ChannelContext) {
       await hub.delivered(card.id, card.version, card.ref);
       continue;
     }
-    if (!hasDesktop()) {
+    // A login task can start before the desktop does, so look again until it is there, but not after: on Windows looking
+    // is a PowerShell run that holds up this process, which is the hub's.
+    available ||= hasDesktop();
+    if (!available) {
       await hub.delivered(card.id, card.version, `skipped-${card.id}`);
       continue;
     }
