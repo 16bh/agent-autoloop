@@ -222,6 +222,10 @@ function refuseUnknownFlags(args: string[], { flags: known, usage }: { flags: st
   if (unknown.length) fail(`不认识的参数：${unknown.map((name) => `--${name}`).join("、")}\n\n${usage}`);
   const badBool = Object.entries(named).find(([name, value]) => BOOLEAN_FLAGS.has(name) && value !== true);
   if (badBool) fail(`--${badBool[0]} 不接参数值\n\n${usage}`);
+  const missing = Object.entries(named).find(
+    ([name, value]) => !BOOLEAN_FLAGS.has(name) && (value === true || value === ""),
+  );
+  if (missing) fail(`--${missing[0]} 要写参数值\n\n${usage}`);
 }
 
 const client = (key: string, config = readConfig()) => hubClient(config.url, key);

@@ -1,8 +1,9 @@
 // Reading the command line: `init --help` used to install instead of printing how to use it, a misspelt `--port` installed
 // with the default in silence, and an invalid port left a broken installation that could neither start nor be initialized
 // again; `update --help` and `uninstall --yes --help` ran the real update or uninstall; boolean flags before positional
-// words swallowed the words, `--flag=value` was rejected, and `--yes=false` counted as `--yes`; any other command went ahead without
-// what a flag it doesn't read had asked for, and a result given to `resolve` must not be taken for flags. All found here by
+// words swallowed the words, `--flag=value` was rejected, and `--yes=false` counted as `--yes`; a value-taking flag without
+// its value was silently ignored, and any other command went ahead without what a flag it doesn't read had asked for; a
+// result given to `resolve` must not be taken for flags. All found here by
 // running the real program in a home of its own and looking at what it wrote. Nothing is installed, updated or uninstalled,
 // no service is touched and no Agent is called.
 import assert from "node:assert/strict";
@@ -55,6 +56,41 @@ test("a flag init does not read stops it instead of installing with the default"
   assert.equal(ran.code, 1);
   assert.match(ran.stderr, /不认识的参数：--prot/);
   assert.equal(existsSync(join(ran.home, "config.json")), false);
+});
+
+test("a flag that takes a value stops before the command when its value is missing", async () => {
+  const cases = [
+    ["init", "--no-service", "--agent"],
+    ["init", "--no-service", "--command"],
+    ["init", "--no-service", "--port"],
+    ["join", "https://example.com", "--worker"],
+    ["join", "https://example.com", "--key"],
+    ["answer", "1", "--text"],
+    ["runs", "--before"],
+    ["wakeups", "--limit"],
+    ["pause", "rule", "--reason"],
+    ["pause", "rule", "--until"],
+    ["replay", "rule", "--since"],
+    ["run", "rule", "--subject"],
+    ["run", "rule", "--subject="],
+    ["run", "rule", "--reason"],
+    ["emit", "event.test", "--id"],
+    ["emit", "event.test", "--subject"],
+    ["emit", "event.test", "--summary"],
+    ["emit", "event.test", "--detail"],
+    ["emit", "event.test", "--link"],
+    ["emit", "event.test", "--key"],
+    ["tell", "notice", "--task"],
+    ["ask", "--task"],
+    ["conformance", "https://example.com", "--config"],
+  ];
+  for (const args of cases) {
+    const ran = await run(args);
+    const flag = args.at(-1)!.replace(/=$/, "");
+    assert.equal(ran.code, 1, args.join(" "));
+    assert.match(ran.stderr, new RegExp(`${flag} 要写参数值`), args.join(" "));
+    assert.equal(existsSync(join(ran.home, "config.json")), false, args.join(" "));
+  }
 });
 
 test("words init does not read stop it too", async () => {
