@@ -72,8 +72,9 @@ test("a flag that takes a value stops before the command when its value is missi
     ["pause", "rule", "--until"],
     ["replay", "rule", "--since"],
     ["run", "rule", "--subject"],
-    ["run", "rule", "--subject="],
     ["run", "rule", "--reason"],
+    ["init", "--no-service", "--agent="],
+    ["init", "--no-service", "--command", ""],
     ["emit", "event.test", "--id"],
     ["emit", "event.test", "--subject"],
     ["emit", "event.test", "--summary"],
@@ -86,10 +87,19 @@ test("a flag that takes a value stops before the command when its value is missi
   ];
   for (const args of cases) {
     const ran = await run(args);
-    const flag = args.at(-1)!.replace(/=$/, "");
     assert.equal(ran.code, 1, args.join(" "));
+    const flag = args.findLast((word) => word.startsWith("--"))!.replace(/=$/, "");
     assert.match(ran.stderr, new RegExp(`${flag} 要写参数值`), args.join(" "));
     assert.equal(existsSync(join(ran.home, "config.json")), false, args.join(" "));
+  }
+  // Words written out as empty, as a script passing an empty variable does, are still words.
+  for (const args of [
+    ["emit", "event.test", "--summary", ""],
+    ["run", "rule", "--subject="],
+  ]) {
+    const ran = await run(args);
+    assert.doesNotMatch(ran.stderr, /要写参数值/, args.join(" "));
+    assert.match(ran.stderr, /先运行 agent-autoloop init/, args.join(" "));
   }
 });
 
