@@ -918,9 +918,11 @@ async function service(args: string[]) {
 /** A plugin is a folder of its own under this install, named after its repository. */
 function addPlugin(args: string[]) {
   const url = args[0] ?? fail(TAKES.add.usage);
+  // A local repository on Windows is a backslashed path, often ending in one; addresses never hold a backslash.
+  const separators = process.platform === "win32" ? /[/:\\]/ : /[/:]/;
   const name = url
-    .replace(/\/$/, "")
-    .split(/[/:]/)
+    .replace(process.platform === "win32" ? /[/\\]+$/ : /\/$/, "")
+    .split(separators)
     .at(-1)!
     .replace(/\.git$/, "")
     .toLowerCase();
