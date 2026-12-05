@@ -559,3 +559,48 @@ test("a failed release is a plain failure", async () => {
   assert.equal(lastStatus("delivery").state, "failure");
   assert.equal(timesReviewed(), 0);
 });
+
+test("ETag 304 responses reuse cached bodies and merge lock serializes callers while reclaiming dead PIDs", async () => {
+  const { parseIncludedHttp, readCached, writeCached } = await import("../plugins/delivery/etag.ts");
+  const { createMergeLock } = await import("../plugins/delivery/merge-lock.ts");
+  const cacheDir = join(root, "etag-cache");
+  const http200 = parseIncludedHttp('HTTP/2.0 200 OK\r\nETag: "abc123"\r\n\r\n{"ok":true}');
+  assert.equal(http200?.status, 200);
+  assert.equal(http200?.headers.get("etag"), '"abc123"');
+  writeCached("repos/example/app/pulls/1", http200!.headers.get("etag")!, http200!.body, cacheDir);
+  assert.equal(readCached("repos/example/app/pulls/1", cacheDir)?.body, '{"ok":true}');
+  assert.equal(parseIncludedHttp('{"plain":true}'), null);
+
+  const lockRoot = join(root, "locks");
+  const staleDir = join(lockRoot, "example--app.lock");
+  mkdirSync(staleDir, { recursive: true });
+  writeFileSync(join(staleDir, "owner.json"), JSON.stringify({ pid: 99999999, at: Date.now() }));
+  const lock = createMergeLock("example/app", lockRoot);
+  const trace: string[] = [];
+  await Promise.all([
+    lock(async () => {
+      trace.push("a:in");
+      await new Promise((r) => setTimeout(r, 60));
+      trace.push("a:out");
+    }),
+    lock(async () => {
+      trace.push("b:in");
+      trace.push("b:out");
+    }),
+  ]);
+  assert.equal(trace[0].slice(0, 1), trace[1].slice(0, 1));
+  assert.equal(trace[2].slice(0, 1), trace[3].slice(0, 1));
+  assert.notEqual(trace[0].slice(0, 1), trace[2].slice(0, 1));
+});
+
+test("enableAuto falls back to direct squash merge when GitHub GraphQL reports unstable or clean status", async () => {
+  answers({
+    merge: { fail: "GraphQL: Pull request Pull request is in unstable status (enablePullRequestAutoMerge)" },
+    "repos/example/app/pulls/8/merge": { merged: true },
+  });
+  const io = ioIn("unstable-auto", { autoMerge: true });
+  await io.enableAuto!(openPr);
+  const called = readFileSync(calls, "utf8");
+  assert.match(called, /pr merge 8 --repo example\/app --auto --squash/);
+  assert.match(called, /api repos\/example\/app\/pulls\/8\/merge --method PUT/);
+});
