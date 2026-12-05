@@ -53,12 +53,26 @@ export function gh(args: string[], input?: object) {
 function ghGetCached(endpoint: string, cacheDir?: string): { text: string; headers?: Map<string, string> } {
   const cached = readCached(endpoint, cacheDir);
   const args = ["api", endpoint, "--method", "GET", "-i", ...(cached ? ["-H", `If-None-Match: ${cached.etag}`] : [])];
-  const raw = gh(args);
+  let raw: string;
+  try {
+    raw = gh(args);
+  } catch (error) {
+    // Real `gh api -i` exits with status 1 and stderr `gh: HTTP 304` on 304 Not Modified.
+    const err = error as { stdout?: string; stderr?: string };
+    const stdout = typeof err.stdout === "string" ? err.stdout.trim() : "";
+    const stderr = typeof err.stderr === "string" ? err.stderr : "";
+    const parsed = stdout ? parseIncludedHttp(stdout) : null;
+    if (cached && (parsed?.status === 304 || /\bHTTP\s+304\b/i.test(stderr))) {
+      return { text: cached.body, headers: parsed?.headers ?? new Map() };
+    }
+    throw error;
+  }
   const parsed = parseIncludedHttp(raw);
   if (!parsed) return { text: raw };
   if (parsed.status === 304 && cached) return { text: cached.body, headers: parsed.headers };
   const etag = parsed.headers.get("etag");
-  if (parsed.status >= 200 && parsed.status < 300 && etag) {
+  const hasNext = /\brel="next"/.test(parsed.headers.get("link") ?? "");
+  if (parsed.status >= 200 && parsed.status < 300 && etag && !hasNext) {
     writeCached(endpoint, etag, parsed.body, cacheDir);
   }
   return { text: parsed.body, headers: parsed.headers };
