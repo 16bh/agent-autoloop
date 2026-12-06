@@ -6,7 +6,7 @@
 // newer main triggers a third round while a genuine rewind escapes re-review, a reviewer renamed by policy reviews the
 // whole branch again, a final heading without a newline swallows the first review round, or a pushed fix that only
 // takes text out of an internal document is refused as never pushed when the finding was on that document, or lets a
-// finding on code through as fixed.
+// finding on code through as fixed, or rejects a prose finding whose internal-document path contains spaces.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -377,7 +377,7 @@ console.log(JSON.stringify({findings}));
   }
 });
 
-test("a finding on an internal document is answered by a push that only takes the text out", async () => {
+test("a finding on an internal document with spaces is answered by a push that only takes the text out", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-autoloop-prose-"));
   try {
     const repo = join(root, "repo");
@@ -402,7 +402,7 @@ test("a finding on an internal document is answered by a push that only takes th
     writeFileSync(
       reviewer,
       `import fs from 'node:fs';const diff=fs.readFileSync(process.argv[2],'utf8');
-console.log(JSON.stringify({findings:/^\\+.*how the change went/m.test(diff)?[{level:'中',title:'\`docs/notes.md:2\` 记了改动经过',how:'只改内部文档',text:'合并请求说明里已有'}]:[]}));`,
+console.log(JSON.stringify({findings:/^\\+.*how the change went/m.test(diff)?[{level:'中',title:'\`docs/review notes.md:2\` 记了改动经过',how:'只改内部文档',text:'合并请求说明里已有'}]:[]}));`,
     );
     const config = settings({
       repo: "example/app",
@@ -411,7 +411,7 @@ console.log(JSON.stringify({findings:/^\\+.*how the change went/m.test(diff)?[{l
     });
     const pr = {
       number: 9,
-      head: { sha: commit("docs/notes.md", "kept\nhow the change went\n") },
+      head: { sha: commit("docs/review notes.md", "kept\nhow the change went\n") },
       labels: [],
       body: "",
     };
@@ -435,7 +435,7 @@ console.log(JSON.stringify({findings:/^\\+.*how the change went/m.test(diff)?[{l
     const unpushed = await run();
     assert.ok(!Array.isArray(unpushed) && "blocked" in unpushed);
     assert.match(unpushed.blocked, /第 1 条.*还没有新的提交/);
-    pr.head.sha = commit("docs/notes.md", "kept\n");
+    pr.head.sha = commit("docs/review notes.md", "kept\n");
     assert.deepEqual(await run(), []);
   } finally {
     rmSync(root, { recursive: true, force: true });

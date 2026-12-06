@@ -645,7 +645,9 @@ export async function reviewDelivery(
       // A finding on one of the project's internal documents is answered by taking the text out, so for a round
       // whose claimed fixes all name such a document any push counts; a finding on anything else still needs code.
       const onProse = latestRound.claimedFixed.every((n) => {
-        const path = /^\*\*\[[^\]]*\] [`「“"']?([^\s:：`]+)[:：]/.exec(latestRound.titles.get(n) ?? "")?.[1];
+        const path = /^\*\*\[[^\]]*\]\s+[`「“"']?(.+?)[：:]\d+(?:[-–]\d+)?[`」”"']?/.exec(
+          latestRound.titles.get(n) ?? "",
+        )?.[1];
         return !!path && matches(path, config.internal);
       });
       const pushedFix = !!sinceDiff && (sinceDiff.needsReview || (onProse && sinceDiff.paths.length > 0));
