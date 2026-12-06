@@ -19,6 +19,7 @@ export type DeliveryIO = {
   withMergeLock?<T>(fn: () => Promise<T>): Promise<T>;
   now?(): number;
   checkRecovery?: { head: string; after: number };
+  cleanupReview?(number: number): void;
   reviewStatus?: string;
   report?: DeliveryReport;
 };
@@ -63,7 +64,7 @@ export class ChecksStillRunning extends Error {
   }
 }
 
-const FINDINGS = "审查发现问题，修复后推新提交才会重审";
+const FINDINGS = "审查清单已出，请逐条核实并写明处理决定后再交付";
 const STALL = 10 * 60_000;
 const labels = (pr: any) => new Set<string>((pr.labels ?? []).map((label: any) => label.name));
 const newestFirst = (a: any, b: any) => b.id - a.id;
@@ -183,7 +184,7 @@ export async function deliver(
   testLocalHealth = false,
 ): Promise<Delivered> {
   const reviewOnly = async (pr: any): Promise<Delivered> => {
-    const summary = "审查通过，未合并或发布";
+    const summary = "审查完成，未发现待处理的高/中风险问题，未合并或发布";
     await status(io, pr.head.sha, "delivery", "success", summary);
     await clearLabels(number, pr, io);
     await io.report?.("reviewed", pr.head.sha);
@@ -314,7 +315,7 @@ export async function deliver(
           await status(io, head, "delivery", "failure", FINDINGS);
           // Last: once this stands nothing reviews the commit again, so a failed write must not keep the findings from going out.
           await status(io, head, config.review.status, "failure", FINDINGS);
-          return { summary: "审查发现问题，尚未合并", findings, head };
+          return { summary: "审查清单已出，待负责人核实处理", findings, head };
         }
         if (labels(current).has("deliver-review")) {
           if (!exempt) return reviewOnly(current);
@@ -470,6 +471,7 @@ export async function deliver(
     }
   }
   if (stage !== "done" && stage !== "need_lock") return stage;
+  io.cleanupReview?.(number);
   const merge = pr.merge_commit_sha;
   const shipped = await waitLive(merge, config, io, pr.head.sha);
   const summary = !shipped

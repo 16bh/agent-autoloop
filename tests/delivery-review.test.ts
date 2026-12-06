@@ -13,9 +13,19 @@
 // aren't set apart from the code they test, or a project's guard tests are read as lightly as other tests.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseReview, codexCommand, declaredAgent, reviewDelivery } from "../plugins/delivery/review.ts";
+import { parseReview, codexCommand, declaredAgent, reviewDelivery, recheckEffort } from "../plugins/delivery/review.ts";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, existsSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  readdirSync,
+  existsSync,
+  lstatSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { settings } from "../plugins/delivery/project.ts";
@@ -51,13 +61,17 @@ function reviewPullRequest(
     reviewerId: () => 1,
   });
 }
-test("a review must explicitly report a valid findings list, each with its level and how it happens", () => {
+test("a review must explicitly report a valid findings list, each with high/medium/low level and how it happens", () => {
   assert.deepEqual(parseReview('{"findings":[]}'), []);
-  const finding = { level: "挡上线", title: "错误", how: "每次保存都会", text: "这里会丢数据" };
-  assert.deepEqual(parseReview(JSON.stringify({ findings: [finding, { ...finding, level: "建议" }] })), [
-    { ...finding, level: "block" },
-    { ...finding, level: "suggest" },
-  ]);
+  const finding = { level: "高", title: "错误", how: "每次保存都会", text: "这里会丢数据" };
+  assert.deepEqual(
+    parseReview(JSON.stringify({ findings: [finding, { ...finding, level: "中" }, { ...finding, level: "低" }] })),
+    [
+      { ...finding, level: "high" },
+      { ...finding, level: "medium" },
+      { ...finding, level: "low" },
+    ],
+  );
   for (const text of [
     "",
     "Reviewer failed",
@@ -65,19 +79,36 @@ test("a review must explicitly report a valid findings list, each with its level
     '{"findings":null}',
     '{"findings":[{}]}',
     '{"findings":[{"title":"错误","text":"这里会丢数据"}]}',
+    JSON.stringify({ findings: [{ ...finding, level: "挡上线" }] }),
     JSON.stringify({ findings: [{ ...finding, level: "严重" }] }),
     JSON.stringify({ findings: [{ ...finding, how: " " }] }),
   ])
     assert.throws(() => parseReview(text));
 });
-test("Codex ignores developer configuration and only reads the review snapshot", () => {
-  const argv = codexCommand("/tmp/snapshot/output.json", "high");
-  for (const flag of ["--ignore-user-config", "--ephemeral", "memories", "read-only"]) assert.ok(argv.includes(flag));
-  assert.ok(argv.includes('default_permissions="review"'));
-  const policy = argv.find((v) => v.startsWith("permissions.review.filesystem="))!;
+test("Codex ignores developer configuration and only reads the review snapshot, both fresh and resumed", () => {
+  const fresh = codexCommand("/tmp/snapshot/output.json", "high");
+  for (const flag of ["--ignore-user-config", "--ephemeral", "memories", "read-only"]) assert.ok(fresh.includes(flag));
+  assert.ok(fresh.includes('default_permissions="review"'));
+  const policy = fresh.find((v) => v.startsWith("permissions.review.filesystem="))!;
   assert.match(policy, /workspace_roots/);
   assert.ok(!policy.includes(".codex"));
   assert.ok(!policy.includes(".ssh"));
+
+  const persistent = codexCommand("/tmp/snapshot/output.json", "high", "gpt-6.2-sol", { ephemeral: false });
+  assert.ok(!persistent.includes("--ephemeral"));
+
+  const resumed = codexCommand("/tmp/snapshot/output.json", "medium", "gpt-6.2-sol", {
+    resume: "01a24bdf-b363-79b0-9632-3a7f4476a79e",
+  });
+  assert.equal(resumed[0], "exec");
+  assert.equal(resumed[1], "resume");
+  assert.ok(!resumed.includes("--ephemeral"));
+  assert.ok(!resumed.includes("--sandbox"));
+  assert.ok(resumed.includes('sandbox_mode="read-only"'));
+  assert.ok(resumed.includes("01a24bdf-b363-79b0-9632-3a7f4476a79e"));
+  assert.equal(recheckEffort("high"), "medium");
+  assert.equal(recheckEffort("xhigh"), "medium");
+  assert.equal(recheckEffort("low"), "low");
 });
 test("review uses main's points and a text-only snapshot; ordinary internal docs skip the reviewer", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-autoloop-review-"));
@@ -119,10 +150,23 @@ test("review uses main's points and a text-only snapshot; ordinary internal docs
     const head = commit();
     assert.deepEqual(await reviewPullRequest(repo, snap, main, head, s), []);
     assert.ok(existsSync(called));
-    assert.deepEqual(readdirSync(join(snap, "1")), ["changes.txt"]);
+    assert.deepEqual(readdirSync(join(snap, "1")).sort(), ["changed", "changes.txt", "main"]);
+    assert.match(readFileSync(join(snap, "1", "main", "AGENTS.md"), "utf8"), /main-points/);
+    assert.match(readFileSync(join(snap, "1", "changed", "app.ts"), "utf8"), /changed/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+test("read-only context snapshots materialize plain files only and skip symlinks from untrusted branches", async () => {
+  if (process.platform === "win32") return;
+  using p = project();
+  p.write("app.ts", "export const version = 2;\n");
+  symlinkSync("/etc/passwd", join(p.repo, "escape.txt"));
+  const head = p.commit();
+  assert.deepEqual(await p.review(head), []);
+  assert.ok(existsSync(join(p.snapshot, "1", "changed", "app.ts")));
+  assert.ok(!existsSync(join(p.snapshot, "1", "changed", "escape.txt")));
+  assert.equal(lstatSync(join(p.snapshot, "1", "changed", "app.ts")).mode & 0o111, 0);
 });
 /** A project with one commit on main, and stand-in reviewers that leave a mark when they're called and find nothing. */
 function project(review: (stand: (name: string) => string[]) => object = () => ({})) {

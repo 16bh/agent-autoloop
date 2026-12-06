@@ -9,6 +9,8 @@ import { parseIncludedHttp, readCached, writeCached } from "./etag.ts";
 import { createMergeLock } from "./merge-lock.ts";
 import { git, liveRelease, releaseRequired, REPO } from "./project.ts";
 import { readSharedPolicy, reviewDelivery } from "./review.ts";
+import { ledger } from "./review-ledger.ts";
+import { cleanupReviewSession, defaultSessionDir } from "./review-sessions.ts";
 
 const LONGEST_WAIT = 1800000;
 // Fast adaptive polling: ETag 304 Not Modified costs zero rate-limit quota, so polling every 5s (then 10s after 2 min)
@@ -30,6 +32,7 @@ export type DeliveryOptions = {
   mergeLock?: boolean;
   lockDir?: string;
   cacheDir?: string;
+  sessionDir?: string;
 };
 
 const GH = { encoding: "utf8", timeout: 60000, maxBuffer: 32 * 1024 * 1024 } as const;
@@ -199,8 +202,17 @@ export function createIO(repo: string, folder: string, options: DeliveryOptions 
   const review: NonNullable<DeliveryIO["review"]> = (pr, config, main) => checkReview(pr, config, main, false);
   const verifyReview: NonNullable<DeliveryIO["verifyReview"]> = (pr, config, main) =>
     checkReview(pr, config, main, true);
+  const sessionDir = options.sessionDir ?? defaultSessionDir();
   async function checkReview(pr: any, config: Parameters<DeliveryIO["review"]>[1], main: string, verifyOnly: boolean) {
     fetchObjects(main, pr.head.sha);
+    const previousHead = ledger(pr.body).rounds.at(-1)?.head;
+    if (previousHead && commitSha.test(previousHead) && previousHead !== pr.head.sha) {
+      try {
+        fetchObjects(previousHead);
+      } catch {
+        /* a garbage-collected force-pushed commit is simply treated as absent */
+      }
+    }
     const policy = options.reviewPolicy
       ? await readSharedPolicy(options.reviewPolicy, (r) => github(r, options.cacheDir))
       : undefined;
@@ -211,6 +223,8 @@ export function createIO(repo: string, folder: string, options: DeliveryOptions 
       reviewerId: () => (reviewer ??= Number(gh(["api", "user", "--jq", ".id"]))),
       verifyOnly,
       onReview: () => options.report?.("reviewing", pr.head.sha),
+      repo,
+      sessionDir,
     });
   }
   const kit =
@@ -222,6 +236,7 @@ export function createIO(repo: string, folder: string, options: DeliveryOptions 
     api,
     review,
     verifyReview,
+    cleanupReview: (number) => cleanupReviewSession(repo, number, sessionDir),
     reviewStatus: options.reviewStatus,
     report: options.report,
     now: Date.now,

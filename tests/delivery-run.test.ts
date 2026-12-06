@@ -90,6 +90,7 @@ process.env.FAKE_GH_ROUTES = routes;
 process.env.FAKE_GH_CALLS = calls;
 process.env.FAKE_GH_STATUSES = statuses;
 process.env.FAKE_GH_BODIES = bodies;
+process.env.AGENT_AUTOLOOP_REVIEW_SESSIONS = join(root, "review-sessions");
 writeFileSync(statuses, "");
 writeFileSync(bodies, "{}");
 /** What the stand-in answers from here on, by the path after `gh api`, and a clean list of what it was asked. */
@@ -545,9 +546,9 @@ appendFileSync(${JSON.stringify(notices)}, input + "\\n");
   assert.match(called, /pr edit 8 --repo example\/app --remove-label deliver,deliver-review/);
   assert.doesNotMatch(called, /pr ready/);
 });
-const dataLoss = [{ level: "挡上线", title: "数据会丢", how: "每次保存都会", text: "先修复" }];
+const dataLoss = [{ level: "高", title: "数据会丢", how: "每次保存都会", text: "先修复" }];
 
-test("a failed round in between does not open a commit with findings to another review", async () => {
+test("a failed round in between does not re-review an unanswered commit, and signing off 处理 lets the same commit proceed", async () => {
   startOver();
   reviewFinds(dataLoss);
   answers(delivering(openPr));
@@ -557,30 +558,33 @@ test("a failed round in between does not open a commit with findings to another 
   // The settings can't be read this time, and the failure goes on the delivery status over what the review wrote there.
   answers({ ...delivering(openPr), [settingsPath]: { fail: "HTTP 502" } });
   await assert.rejects(() => run("example/app", about(8), true), /HTTP 502/);
-  assert.doesNotMatch(lastStatus("delivery").description, /审查发现问题/);
-  // A review now would miss the problem, and nothing else would stand between it and the merge.
+  assert.doesNotMatch(lastStatus("delivery").description, /审查清单已出/);
+  // An unanswered commit is still blocked until the lead writes 处理：, without running a second review.
   reviewFinds([]);
   answers(delivering(openPr));
   const third = await run("example/app", about(8), true).catch((error) => error.message);
   assert.equal(timesReviewed(), 1);
   assert.equal(lastStatus("my-review").state, "failure");
-  assert.match(third, /第 1 条还没有处理/);
-  // Answering the finding without a new commit still waits for a fix.
+  assert.match(third, /第 1 条还没有写处理决定/);
+  // Once the lead signs off 不改 with a reason on the same commit, no dummy commit or second review is required.
   const written = JSON.parse(readFileSync(bodies, "utf8"));
   const key = "repos/example/app/pulls/8";
-  writeFileSync(bodies, JSON.stringify({ ...written, [key]: written[key].replace("处理：", "处理：不改") }));
+  writeFileSync(
+    bodies,
+    JSON.stringify({ ...written, [key]: written[key].replace("处理：", "处理：不改，已核实是预期行为") }),
+  );
   answers(delivering(openPr));
   const fourth = await run("example/app", about(8), true).catch((error) => error.message);
   assert.equal(timesReviewed(), 1);
-  assert.match(fourth, /修复/);
+  assert.doesNotMatch(String(fourth), /第 1 条|审查清单已出/);
 });
-test("a suggestion alone is recorded and doesn't hold the change back", async () => {
+test("a low-risk finding alone is recorded for reference and does not pause delivery", async () => {
   startOver();
-  reviewFinds([{ level: "建议", title: "可以更好", how: "两个人同一秒改同一行时", text: "后写的盖掉先写的" }]);
+  reviewFinds([{ level: "低", title: "可以更好", how: "两个人同一秒改同一行时", text: "后写的盖掉先写的" }]);
   answers(delivering(openPr));
   const result = await run("example/app", about(8), true).catch((error) => error.message);
   assert.equal(timesReviewed(), 1);
-  assert.doesNotMatch(String(result), /审查发现问题/);
+  assert.doesNotMatch(String(result), /审查清单已出/);
   assert.match(JSON.parse(readFileSync(bodies, "utf8"))["repos/example/app/pulls/8"], /可以更好/);
   assert.notEqual(lastStatus("my-review")?.state, "failure");
 });
