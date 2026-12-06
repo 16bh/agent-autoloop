@@ -1,4 +1,5 @@
-// Failure modes: a project whose main no longer asks for an up-to-date branch still syncs and checks again each time
+// Failure modes: a change handed over again on the same commit after a flaky check is returned at once on the old
+// failure, or its check is re-run over and over; a project whose main no longer asks for an up-to-date branch still syncs and checks again each time
 // main moves, so changes handed over together merge one check apart; missing labels/forks dispatch; draft or skipped checks authorize merging; a push
 // during review or main advancing after checks gets an unreviewed attestation; a dropped merge is repeated; auto-merge
 // survives a refusal; health hides a failed/unfinished Ship; a later release changes an already completed handoff;
@@ -956,6 +957,51 @@ test("failed full checks never attest or merge and existing auto-merge is confir
   assert.equal(state.pr.auto_merge, null);
   assert.equal(state.merges, 0);
   assert.ok(!state.statuses.some((s: any) => s.context === "my-review"));
+});
+test("a check that had failed before this handoff runs its failed jobs again, once, and that result decides", async () => {
+  // Handed over again on the same commit after a flaky check (aihot-next#3048, #3050 on 2026-12-06): the old failure was
+  // read back and the change returned at once, until someone re-ran the check by hand.
+  for (const second of ["success", "failure"] as const) {
+    const { io, state } = fixture();
+    const api = io.api;
+    io.now = () => 1_000_000;
+    const reruns: string[] = [];
+    let check: any = {
+      ...run(1, "head", "completed", "failure"),
+      event: "pull_request",
+      updated_at: new Date(900_000).toISOString(),
+    };
+    io.api = async (path, body, method) => {
+      if (path.startsWith("actions/workflows/check")) return { workflow_runs: [check] };
+      if (path === "actions/runs/1/rerun-failed-jobs" && method === "POST") {
+        reruns.push(path);
+        check = { ...check, conclusion: second, updated_at: new Date(1_100_000).toISOString() };
+        return {};
+      }
+      return api(path, body, method);
+    };
+    if (second === "success") assert.equal((await deliver("example/app", 1, io)).merged, "merged");
+    else await assert.rejects(() => deliver("example/app", 1, io), /检查/);
+    assert.deepEqual(reruns, ["actions/runs/1/rerun-failed-jobs"]);
+    assert.equal(state.merges, second === "success" ? 1 : 0);
+  }
+});
+test("a check that fails during this handoff is not run again", async () => {
+  const { io, state } = fixture();
+  const api = io.api;
+  io.now = () => 1_000_000;
+  const failed = {
+    ...run(1, "head", "completed", "failure"),
+    event: "pull_request",
+    updated_at: new Date(1_050_000).toISOString(),
+  };
+  io.api = async (path, body, method) => {
+    if (path.startsWith("actions/workflows/check")) return { workflow_runs: [failed] };
+    if (path.includes("rerun")) throw new Error("must not rerun");
+    return api(path, body, method);
+  };
+  await assert.rejects(() => deliver("example/app", 1, io), /检查/);
+  assert.equal(state.merges, 0);
 });
 test("auto-merge cancellation reads back dropped requests and refuses unknown state", async () => {
   const { io, state } = fixture();

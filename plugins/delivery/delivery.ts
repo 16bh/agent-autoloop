@@ -228,6 +228,8 @@ export async function deliver(
   // before Ship tracking (waitLive) or while waiting on external approval (auto_merge).
   let round = 0;
   let heldLock = false;
+  const began = io.now?.() ?? Date.now();
+  let rerun = false;
   let prechecked: {
     head: string;
     base: string;
@@ -375,6 +377,22 @@ export async function deliver(
             continue;
           }
           if (state === "failed") {
+            // Failed before this handoff began: the delivery was asked for again on the same commit (a flaky check, a
+            // description put right), so the failed jobs run once more and that result decides. One that fails during
+            // this handoff is the answer.
+            const stale = await newestCheck(head, config, io);
+            if (!rerun && stale && Date.parse(stale.updated_at) < began) {
+              rerun = true;
+              await stopAuto();
+              await io.api(`actions/runs/${stale.id}/rerun-failed-jobs`, {}, "POST");
+              checkStartedAt = io.now?.() ?? Date.now();
+              try {
+                await io.wait();
+              } catch {
+                // The poll's own limit is for a check that never ends, not for the moment a re-run takes to show.
+              }
+              continue;
+            }
             throw new DeliveryRefusal(`完整检查没有通过。查看 https://github.com/${repo}/pull/${number}/checks`, head);
           }
           if (state === "passed" || pr.auto_merge) {
