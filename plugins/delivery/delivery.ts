@@ -246,9 +246,13 @@ export async function deliver(
       let after = io.checkRecovery?.head === head ? io.checkRecovery.after : 0;
       let checkStartedAt = io.now?.() ?? Date.now();
       let readyTriggered = false;
-      const canReusePrecheck = inLock && prechecked && prechecked.head === head && prechecked.base === base;
+      // A project whose main does not ask for an up-to-date branch (check.follow_main: false) keeps the check it has:
+      // main moving on after the first sync starts no second sync and no second check.
+      const follows = config.check.follow_main !== false;
+      const canReusePrecheck =
+        inLock && prechecked && prechecked.head === head && (prechecked.base === base || !follows);
       if (canReusePrecheck) {
-        ({ reviewed, exempt, after, checkStartedAt } = prechecked!);
+        ({ base, reviewed, exempt, after, checkStartedAt } = prechecked!);
         prechecked = null;
         readyTriggered = true;
       } else {
@@ -378,7 +382,7 @@ export async function deliver(
               prechecked = { head, base, reviewed, exempt, after, checkStartedAt };
               return "need_lock";
             }
-            if ((await io.api("git/ref/heads/main")).object.sha !== base) {
+            if (config.check.follow_main !== false && (await io.api("git/ref/heads/main")).object.sha !== base) {
               await stopAuto();
               if (round < 3) continue rounds;
               throw new Error("main 已前进，稍后重新同步和检查");

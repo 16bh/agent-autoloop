@@ -1,4 +1,5 @@
-// Failure modes: missing labels/forks dispatch; draft or skipped checks authorize merging; a push
+// Failure modes: a project whose main no longer asks for an up-to-date branch still syncs and checks again each time
+// main moves, so changes handed over together merge one check apart; missing labels/forks dispatch; draft or skipped checks authorize merging; a push
 // during review or main advancing after checks gets an unreviewed attestation; a dropped merge is repeated; auto-merge
 // survives a refusal; health hides a failed/unfinished Ship; a later release changes an already completed handoff;
 // a successful label deletion with a lost response turns a completed deployment into a false failure;
@@ -1047,6 +1048,53 @@ test("full check starts before review by default and waits until after review wh
     assert.equal((await deliver("example/app", 1, io)).merged, "merged");
     assert.deepEqual(order, readyAfterReview ? ["review", "ready"] : ["ready", "review"]);
   }
+});
+
+test("a project that does not follow main merges the checked head when main moves on, with or without the merge lock", async () => {
+  for (const locked of [false, true]) {
+    const { io, state } = fixture();
+    syncing(io, state);
+    const baseApi = io.api;
+    const cfg = { ...config, check: { workflow: "check.yml", job: "check", follow_main: false } };
+    io.api = async (path, body, method) =>
+      path.startsWith("contents/ops/delivery.json")
+        ? { content: Buffer.from(JSON.stringify(cfg)).toString("base64") }
+        : baseApi(path, body, method);
+    if (locked) {
+      io.withMergeLock = async (fn) => {
+        state.main = "new-main";
+        return fn();
+      };
+    } else {
+      io.review = async () => {
+        state.reviewed++;
+        state.main = "new-main";
+        return [];
+      };
+    }
+    assert.equal((await deliver("example/app", 1, io)).merged, "merged");
+    assert.equal(state.reviewed, 1);
+    assert.equal(state.merges, 1);
+    assert.ok(!state.writes.includes("pulls/1/update-branch"));
+    assert.deepEqual(
+      state.statuses.filter((s: any) => s.context === "my-review").map((s: any) => s.path),
+      ["statuses/head"],
+    );
+  }
+});
+test("a project that does not follow main still syncs a branch that starts behind, before its one check", async () => {
+  const { io, state } = fixture();
+  syncing(io, state);
+  state.main = "new-main";
+  const baseApi = io.api;
+  const cfg = { ...config, check: { workflow: "check.yml", job: "check", follow_main: false } };
+  io.api = async (path, body, method) =>
+    path.startsWith("contents/ops/delivery.json")
+      ? { content: Buffer.from(JSON.stringify(cfg)).toString("base64") }
+      : baseApi(path, body, method);
+  assert.equal((await deliver("example/app", 1, io)).merged, "merged");
+  assert.equal(state.writes.filter((path: string) => path === "pulls/1/update-branch").length, 1);
+  assert.equal(state.reviewed, 1);
 });
 
 test("withMergeLock leaves review, initial check and Ship outside the per-repo lock", async () => {
