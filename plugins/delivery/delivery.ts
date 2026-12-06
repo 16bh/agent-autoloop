@@ -19,6 +19,8 @@ export type DeliveryIO = {
   withMergeLock?<T>(fn: () => Promise<T>): Promise<T>;
   now?(): number;
   checkRecovery?: { head: string; after: number };
+  /** When this handoff of the commit began, and the run attempt it asked GitHub to repeat: kept across its retries. */
+  checkRerun?: { head: string; began: number; run?: number; attempt?: number };
   cleanupReview?(number: number): void;
   reviewStatus?: string;
   report?: DeliveryReport;
@@ -228,8 +230,7 @@ export async function deliver(
   // before Ship tracking (waitLive) or while waiting on external approval (auto_merge).
   let round = 0;
   let heldLock = false;
-  const began = io.now?.() ?? Date.now();
-  let rerun = false;
+  if (io.checkRerun?.head !== head) io.checkRerun = { head, began: io.now?.() ?? Date.now() };
   let prechecked: {
     head: string;
     base: string;
@@ -380,24 +381,42 @@ export async function deliver(
             // Failed before this handoff began: the delivery was asked for again on the same commit (a flaky check, a
             // description put right), so the failed jobs run once more and that result decides. One that fails during
             // this handoff is the answer.
+            const now = io.now?.() ?? Date.now();
+            if (io.checkRerun?.head !== head) io.checkRerun = { head, began: now };
+            const asked = io.checkRerun;
             const stale = await newestCheck(head, config, io);
-            if (!rerun && stale && Date.parse(stale.updated_at) < began) {
-              rerun = true;
+            const shown = () => {
+              // The poll's own limit is for a check that never ends, not for the moment a re-run takes to show.
+              return io.wait().catch(() => {});
+            };
+            if (asked.run === undefined && stale && Date.parse(stale.updated_at) < asked.began) {
               await stopAuto();
-              // GitHub refusing the re-run (too old a run, one already restarted by hand) leaves the failure as the answer.
-              const again = await io.api(`actions/runs/${stale.id}/rerun-failed-jobs`, {}, "POST").then(
-                () => true,
-                () => false,
-              );
-              if (again) {
-                checkStartedAt = io.now?.() ?? Date.now();
-                try {
-                  await io.wait();
-                } catch {
-                  // The poll's own limit is for a check that never ends, not for the moment a re-run takes to show.
-                }
-                continue;
+              try {
+                await io.api(`actions/runs/${stale.id}/rerun-failed-jobs`, {}, "POST");
+              } catch (error) {
+                // GitHub refusing the re-run (too old a run) leaves the failure as the answer. Anything else is GitHub
+                // or the network in trouble: tried again like any other step, with the handoff's beginning kept.
+                const said = `${(error as { stderr?: unknown })?.stderr ?? ""} ${(error as Error)?.message ?? ""}`;
+                if (!/\bHTTP 4\d\d\b/.test(said)) throw error;
+                throw new DeliveryRefusal(
+                  `完整检查没有通过。查看 https://github.com/${repo}/pull/${number}/checks`,
+                  head,
+                );
               }
+              io.checkRerun = { ...asked, run: stale.id, attempt: stale.run_attempt ?? 1 };
+              checkStartedAt = now;
+              await shown();
+              continue;
+            }
+            // Asked, and GitHub still lists the attempt that failed: the new one has not shown yet.
+            if (
+              stale &&
+              stale.id === asked.run &&
+              (stale.run_attempt ?? 1) <= asked.attempt! &&
+              now - checkStartedAt < STALL
+            ) {
+              await shown();
+              continue;
             }
             throw new DeliveryRefusal(`完整检查没有通过。查看 https://github.com/${repo}/pull/${number}/checks`, head);
           }

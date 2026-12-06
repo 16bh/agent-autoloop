@@ -958,67 +958,98 @@ test("failed full checks never attest or merge and existing auto-merge is confir
   assert.equal(state.merges, 0);
   assert.ok(!state.statuses.some((s: any) => s.context === "my-review"));
 });
-test("a check that had failed before this handoff runs its failed jobs again, once, and that result decides", async () => {
-  // Handed over again on the same commit after a flaky check (aihot-next#3048, #3050 on 2026-12-06): the old failure was
-  // read back and the change returned at once, until someone re-ran the check by hand.
-  for (const second of ["success", "failure"] as const) {
-    const { io, state } = fixture();
-    const api = io.api;
-    io.now = () => 1_000_000;
-    const reruns: string[] = [];
-    let check: any = {
+// Handed over again on the same commit after a flaky check (aihot-next#3048, #3050 on 2026-12-06): the old failure was
+// read back and the change returned at once, until someone re-ran the check by hand.
+function failedBefore(io: DeliveryIO, updated = 900_000) {
+  const api = io.api;
+  io.now = () => 1_000_000;
+  const seen = {
+    reruns: [] as string[],
+    check: {
       ...run(1, "head", "completed", "failure"),
       event: "pull_request",
-      updated_at: new Date(900_000).toISOString(),
-    };
-    io.api = async (path, body, method) => {
-      if (path.startsWith("actions/workflows/check")) return { workflow_runs: [check] };
-      if (path === "actions/runs/1/rerun-failed-jobs" && method === "POST") {
-        reruns.push(path);
-        check = { ...check, conclusion: second, updated_at: new Date(1_100_000).toISOString() };
-        return {};
-      }
-      return api(path, body, method);
-    };
+      updated_at: new Date(updated).toISOString(),
+    } as any,
+    listed: [] as any[],
+    refuse: undefined as Error | undefined,
+  };
+  io.api = async (path, body, method) => {
+    if (path.startsWith("actions/workflows/check")) return { workflow_runs: [seen.listed.shift() ?? seen.check] };
+    if (path.includes("rerun")) {
+      seen.reruns.push(`${method} ${path}`);
+      if (seen.refuse) throw seen.refuse;
+      return {};
+    }
+    return api(path, body, method);
+  };
+  return seen;
+}
+test("a check that had failed before this handoff runs its failed jobs again, once, and that result decides", async () => {
+  for (const second of ["success", "failure"] as const) {
+    const { io, state } = fixture();
+    const seen = failedBefore(io);
+    const old = seen.check;
+    // GitHub takes the request and goes on listing the attempt that failed for a poll or two.
+    seen.listed = [old, old, old, old];
+    seen.check = { ...old, run_attempt: 2, conclusion: second, updated_at: new Date(1_100_000).toISOString() };
     if (second === "success") assert.equal((await deliver("example/app", 1, io)).merged, "merged");
-    else await assert.rejects(() => deliver("example/app", 1, io), /检查/);
-    assert.deepEqual(reruns, ["actions/runs/1/rerun-failed-jobs"]);
+    else await assert.rejects(() => deliver("example/app", 1, io), /完整检查没有通过/);
+    assert.deepEqual(seen.reruns, ["POST actions/runs/1/rerun-failed-jobs"]);
     assert.equal(state.merges, second === "success" ? 1 : 0);
   }
 });
+test("a re-run that never shows is waited for only so long", async () => {
+  const { io, state } = fixture();
+  const seen = failedBefore(io);
+  let now = 1_000_000;
+  io.now = () => (now += 60_000);
+  await assert.rejects(() => deliver("example/app", 1, io), /完整检查没有通过/);
+  assert.equal(seen.reruns.length, 1);
+  assert.equal(state.merges, 0);
+});
 test("a re-run GitHub refuses leaves the old failure as the answer", async () => {
   const { io, state } = fixture();
-  const api = io.api;
-  io.now = () => 1_000_000;
-  const failed = {
-    ...run(1, "head", "completed", "failure"),
-    event: "pull_request",
-    updated_at: new Date(900_000).toISOString(),
-  };
-  io.api = async (path, body, method) => {
-    if (path.startsWith("actions/workflows/check")) return { workflow_runs: [failed] };
-    if (path.includes("rerun")) throw new Error("HTTP 403: This workflow run cannot be retried");
-    return api(path, body, method);
-  };
+  const seen = failedBefore(io);
+  seen.refuse = new Error("gh: This workflow run cannot be retried (HTTP 403)");
   await assert.rejects(() => deliver("example/app", 1, io), /完整检查没有通过/);
+  assert.equal(seen.reruns.length, 1);
   assert.equal(state.merges, 0);
+});
+test("GitHub in trouble at the re-run is tried again, not returned as a failed check", async () => {
+  const { io, state } = fixture();
+  const seen = failedBefore(io);
+  seen.refuse = new Error("gh: Bad Gateway (HTTP 502)");
+  await assert.rejects(() => deliver("example/app", 1, io), /HTTP 502/);
+  assert.equal(state.statuses.filter((status: any) => status.state === "failure").length, 0);
+  // The hub's retry, a minute on, with what this handoff kept: the failure still predates the handoff's beginning.
+  io.now = () => 1_060_000;
+  seen.refuse = undefined;
+  seen.listed = [seen.check, seen.check];
+  seen.check = { ...seen.check, run_attempt: 2, conclusion: "success", updated_at: new Date(1_100_000).toISOString() };
+  assert.equal((await deliver("example/app", 1, io)).merged, "merged");
+  assert.equal(seen.reruns.length, 2);
 });
 test("a check that fails during this handoff is not run again", async () => {
   const { io, state } = fixture();
-  const api = io.api;
-  io.now = () => 1_000_000;
-  const failed = {
-    ...run(1, "head", "completed", "failure"),
-    event: "pull_request",
-    updated_at: new Date(1_050_000).toISOString(),
-  };
-  io.api = async (path, body, method) => {
-    if (path.startsWith("actions/workflows/check")) return { workflow_runs: [failed] };
-    if (path.includes("rerun")) throw new Error("must not rerun");
-    return api(path, body, method);
-  };
-  await assert.rejects(() => deliver("example/app", 1, io), /检查/);
+  const seen = failedBefore(io, 1_050_000);
+  await assert.rejects(() => deliver("example/app", 1, io), /完整检查没有通过/);
+  assert.deepEqual(seen.reruns, []);
   assert.equal(state.merges, 0);
+});
+test("a handoff that goes on in a later round keeps its beginning and its one re-run", async () => {
+  // The round waiting on a long check ends and the next takes over: a failure in between happened during this handoff.
+  const during = fixture();
+  const first = failedBefore(during.io, 900_000);
+  during.io.checkRerun = { head: "head", began: 800_000 };
+  await assert.rejects(() => deliver("example/app", 1, during.io), /完整检查没有通过/);
+  assert.deepEqual(first.reruns, []);
+  // The re-run was asked for in the earlier round and failed too.
+  const again = fixture();
+  const second = failedBefore(again.io, 900_000);
+  second.check = { ...second.check, run_attempt: 2 };
+  again.io.checkRerun = { head: "head", began: 950_000, run: 1, attempt: 1 };
+  await assert.rejects(() => deliver("example/app", 1, again.io), /完整检查没有通过/);
+  assert.deepEqual(second.reruns, []);
 });
 test("auto-merge cancellation reads back dropped requests and refuses unknown state", async () => {
   const { io, state } = fixture();

@@ -475,7 +475,10 @@ test("a full check still running past the round's half hour comes back in a minu
     assert.equal(retry.at, new Date(started + 32 * 60_000).toISOString());
     // Handed off, the round carries the tries it had; under the hub's own retries it isn't a failed round at all.
     if (handedOff) {
-      assert.deepEqual(JSON.parse(retry.about), { head: code, github: 2, execution: 4 });
+      // ... and when this handoff began, so a check failing while it waits isn't taken for one that failed before it.
+      const { checkRerun, ...tries } = JSON.parse(retry.about);
+      assert.deepEqual(tries, { head: code, github: 2, execution: 4 });
+      assert.equal(checkRerun.head, code);
       assert.deepEqual(phases.at(-1), { phase: "retrying", detail: "checks" });
     }
     assert.notEqual(lastStatus("delivery")?.state, "failure");
