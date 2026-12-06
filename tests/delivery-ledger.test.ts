@@ -4,7 +4,8 @@
 // into a dummy commit or second round, an ordinary path triggers an unneeded second review, a high-risk fix recheck
 // starts a cold session instead of resuming the first round's session or leaks low-risk noise, a clean rebase onto
 // newer main triggers a third round while a genuine rewind escapes re-review, a reviewer renamed by policy reviews the
-// whole branch again, or a final heading without a newline swallows the first review round.
+// whole branch again, a final heading without a newline swallows the first review round, or a pushed fix that only
+// takes text out of an internal document is refused as never pushed.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -235,6 +236,7 @@ test("high-risk paths run one same-session lightweight recheck on code fixes, ig
       return git("rev-parse", "HEAD");
     };
     git("init", "-q", "-b", "main");
+    commit("docs/notes.md", "kept\ntaken out by the fix\n");
     const main1 = commit("AGENTS.md", "## 审查要点\n守住权限。\n");
     git("switch", "-q", "-c", "feat");
     const reviewer = join(root, "review.mjs");
@@ -305,9 +307,17 @@ console.log(JSON.stringify({findings}));
     pr.body = afterRound1.replace(/处理：$/m, "处理：已修复越权校验");
     const unpushed = await run();
     assert.ok(!Array.isArray(unpushed) && "blocked" in unpushed);
-    assert.match(unpushed.blocked, /第 1 条.*还没有新的代码提交/);
+    assert.match(unpushed.blocked, /第 1 条.*还没有新的提交/);
     assert.ok(!Array.isArray(await run(true)) && "blocked" in ((await run(true)) as object));
     assert.equal(rounds().length, 1);
+
+    // A pushed fix that only takes text out of an internal document is a fix: a finding about prose is answered that way.
+    const beforeDocsFix = pr.head.sha;
+    pr.head.sha = commit("docs/notes.md", "kept\n");
+    assert.deepEqual(await run(), []);
+    assert.equal(rounds().length, 1);
+    git("reset", "-q", "--hard", beforeDocsFix);
+    pr.head.sha = beforeDocsFix;
 
     // Answering 不改 with no new code commit passes immediately (no veto, no Round 2).
     pr.body = afterRound1.replace(/处理：$/m, "处理：不改，已确认内部接口");
