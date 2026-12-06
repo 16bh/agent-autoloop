@@ -50,6 +50,7 @@ export function ledger(description: string | null | undefined) {
     const text = record.slice(matches[index].index, matches[index + 1]?.index).trim();
     const prefix = record.slice(0, matches[index + 1]?.index);
     const handlings = new Map<number, string>();
+    const titles = new Map<number, string>();
     let itemNum: number | undefined;
     let inReply = false;
     for (const line of text.split("\n")) {
@@ -57,6 +58,7 @@ export function ledger(description: string | null | undefined) {
       if (m) {
         itemNum = Number(m[1]);
         handlings.set(itemNum, "");
+        titles.set(itemNum, line.slice(m[0].length));
         inReply = false;
       } else if (isRoundLine(line) || isLowHeader(line)) {
         itemNum = undefined;
@@ -85,6 +87,8 @@ export function ledger(description: string | null | undefined) {
       actionable: handlings.size,
       // Items whose 处理： claims a code fix rather than an explicit 不改/保留/误报 decision.
       claimedFixed,
+      // Each numbered item's heading line, as the record shows it: "**[中] path:line and the problem**".
+      titles,
       // Bind all earlier rounds too. Removing or editing an old finding invalidates the latest proof, while
       // multi-line 处理： replies and trailing spaces do not trigger false tampering rejections.
       digest: createHash("sha256").update(normalizeForDigest(prefix)).digest("hex"),

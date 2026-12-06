@@ -12,12 +12,14 @@
 // Final change: code written and taken back on the branch, or brought by a sync with main, reaches the reviewer; tests
 // aren't set apart from the code they test, or a project's guard tests are read as lightly as other tests.
 // Prose: text added to a project's internal documents merges unread, so it only grows and restates the code; or it is
-// read with no rules for it; or text only taken out waits for a reviewer.
+// read with no rules for it; or text only taken out waits for a reviewer; or an internal document made executable or
+// into a link is read as prose.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseReview, codexCommand, declaredAgent, reviewDelivery, recheckEffort } from "../plugins/delivery/review.ts";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -323,6 +325,15 @@ test("text added to internal docs goes to the reviewer in its own section, with 
   p.write("app.ts", "export const version = 3;\n");
   assert.deepEqual(await p.review(p.commit(), undefined, base), []);
   assert.doesNotMatch(prompt(), /说明文字/, "a change with no internal document carries no rules for them");
+});
+test("an internal document that turns executable is read like code, not as prose", async () => {
+  if (process.platform === "win32") return;
+  using p = project();
+  p.write("docs/run.md", "#!/bin/sh\necho now a program\n");
+  chmodSync(join(p.repo, "docs/run.md"), 0o755);
+  assert.deepEqual(await p.review(p.commit()), []);
+  assert.match(p.changes(), /^# 正式代码\n\n[\s\S]*now a program/);
+  assert.doesNotMatch(p.changes(), /# 说明文字/);
 });
 test("the reviewer reads the branch's final change: code it wrote and took back, and what main brought, stay out", async () => {
   using p = project();

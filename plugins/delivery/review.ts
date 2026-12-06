@@ -321,7 +321,18 @@ function reviewInput(
 ) {
   const blocks = git(bare, "diff", "-U8", ...DIFF, base, head, "--").split(/^(?=diff --git )/m);
   const pathOf = (block: string) => /^diff --git "?a\/(.*?)"? "?b\//.exec(block)?.[1] ?? "";
-  const isProse = (block: string) => matches(pathOf(block), config.internal);
+  // An internal document that changes its type or mode (a symlink, an executable bit) is no longer only prose: it is
+  // read like code, where the rules for added text don't narrow what the reviewer looks at.
+  const isProse = (block: string) => {
+    const header = block.slice(0, block.search(/^@@ /m) >>> 0);
+    return (
+      matches(pathOf(block), config.internal) &&
+      !/^(?:old|new) mode /m.test(header) &&
+      [...header.matchAll(/^(?:new file|deleted file) mode (\d+)$/gm)].every(([, mode]) =>
+        PLAIN_FILE_MODES.includes(mode),
+      )
+    );
+  };
   const prose = blocks.filter(isProse);
   const code = blocks.filter((block) => !isProse(block) && !isTest(pathOf(block), config));
   const tests = blocks.filter((block) => !isProse(block) && isTest(pathOf(block), config));
@@ -629,14 +640,20 @@ export async function reviewDelivery(
     const sinceDiff = history === "same" ? null : since ? scope(bare, main, head, config, since) : changed;
 
     if (latestRound.actionable > 0) {
-      // If the lead claimed a fix in 处理： (rather than an explicit 不改/保留/误报 decision) without pushing anything
-      // since the reviewed head, refuse so a forgotten `git push` cannot slip past as "already fixed". A push that only
-      // takes text out of an internal document is a fix too: that is how a finding about prose is answered.
-      if ((!sinceDiff || !sinceDiff.paths.length) && latestRound.claimedFixed.length > 0) {
+      // If the lead claimed a fix in 处理： (rather than an explicit 不改/保留/误报 decision) without pushing a new
+      // code commit since the reviewed head, refuse so a forgotten `git push` cannot slip past as "already fixed".
+      // A finding on one of the project's internal documents is answered by taking the text out, so for a round
+      // whose claimed fixes all name such a document any push counts; a finding on anything else still needs code.
+      const onProse = latestRound.claimedFixed.every((n) => {
+        const path = /^\*\*\[[^\]]*\] [`「“"']?([^\s:：`]+)[:：]/.exec(latestRound.titles.get(n) ?? "")?.[1];
+        return !!path && matches(path, config.internal);
+      });
+      const pushedFix = !!sinceDiff && (sinceDiff.needsReview || (onProse && sinceDiff.paths.length > 0));
+      if (!pushedFix && latestRound.claimedFixed.length > 0) {
         const items = latestRound.claimedFixed.map((n) => `第 ${n} 条`).join("、");
         return {
           blocked:
-            `${items} 写了修复说明，但分支相对上一轮审查（${latestRound.head.slice(0, 7)}）还没有新的提交。` +
+            `${items} 写了修复说明，但分支相对上一轮审查（${latestRound.head.slice(0, 7)}）还没有新的${onProse ? "" : "代码"}提交。` +
             `请先推送修复提交后再交付；如果决定不改，请把对应“处理：”明确写为“不改，原因……”。`,
         };
       }

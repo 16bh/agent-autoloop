@@ -5,7 +5,8 @@
 // starts a cold session instead of resuming the first round's session or leaks low-risk noise, a clean rebase onto
 // newer main triggers a third round while a genuine rewind escapes re-review, a reviewer renamed by policy reviews the
 // whole branch again, a final heading without a newline swallows the first review round, or a pushed fix that only
-// takes text out of an internal document is refused as never pushed.
+// takes text out of an internal document is refused as never pushed when the finding was on that document, or lets a
+// finding on code through as fixed.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -307,17 +308,19 @@ console.log(JSON.stringify({findings}));
     pr.body = afterRound1.replace(/处理：$/m, "处理：已修复越权校验");
     const unpushed = await run();
     assert.ok(!Array.isArray(unpushed) && "blocked" in unpushed);
-    assert.match(unpushed.blocked, /第 1 条.*还没有新的提交/);
+    assert.match(unpushed.blocked, /第 1 条.*还没有新的代码提交/);
     assert.ok(!Array.isArray(await run(true)) && "blocked" in ((await run(true)) as object));
     assert.equal(rounds().length, 1);
 
-    // A pushed fix that only takes text out of an internal document is a fix: a finding about prose is answered that way.
-    const beforeDocsFix = pr.head.sha;
+    // A push that only takes text out of an internal document does not answer a finding on code.
+    const beforeDocsPush = pr.head.sha;
     pr.head.sha = commit("docs/notes.md", "kept\n");
-    assert.deepEqual(await run(), []);
+    const docsOnly = await run();
+    assert.ok(!Array.isArray(docsOnly) && "blocked" in docsOnly);
+    assert.match(docsOnly.blocked, /第 1 条.*还没有新的代码提交/);
     assert.equal(rounds().length, 1);
-    git("reset", "-q", "--hard", beforeDocsFix);
-    pr.head.sha = beforeDocsFix;
+    git("reset", "-q", "--hard", beforeDocsPush);
+    pr.head.sha = beforeDocsPush;
 
     // Answering 不改 with no new code commit passes immediately (no veto, no Round 2).
     pr.body = afterRound1.replace(/处理：$/m, "处理：不改，已确认内部接口");
@@ -374,6 +377,70 @@ console.log(JSON.stringify({findings}));
   }
 });
 
+test("a finding on an internal document is answered by a push that only takes the text out", async () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-autoloop-prose-"));
+  try {
+    const repo = join(root, "repo");
+    mkdirSync(repo);
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    const commit = (path: string, text: string) => {
+      mkdirSync(join(repo, path, ".."), { recursive: true });
+      writeFileSync(join(repo, path), text);
+      git("add", path);
+      git("commit", "-qm", path);
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "-q", "-b", "main");
+    const main = commit("AGENTS.md", "## 审查要点\n守住权限。\n");
+    git("switch", "-q", "-c", "feat");
+    const reviewer = join(root, "review.mjs");
+    writeFileSync(
+      reviewer,
+      `import fs from 'node:fs';const diff=fs.readFileSync(process.argv[2],'utf8');
+console.log(JSON.stringify({findings:/^\\+.*how the change went/m.test(diff)?[{level:'中',title:'\`docs/notes.md:2\` 记了改动经过',how:'只改内部文档',text:'合并请求说明里已有'}]:[]}));`,
+    );
+    const config = settings({
+      repo: "example/app",
+      internal: ["docs/*.md"],
+      review: { points: "AGENTS.md", command: [process.execPath, reviewer, "{input}"], trusted: [1] },
+    });
+    const pr = {
+      number: 9,
+      head: { sha: commit("docs/notes.md", "kept\nhow the change went\n") },
+      labels: [],
+      body: "",
+    };
+    const states = new Map<string, any[]>();
+    const run = () =>
+      reviewDelivery(repo, join(root, "snapshot"), main, pr, config, {
+        api: async (path, body, method) => {
+          if (path.startsWith("statuses/")) {
+            const sha = path.slice("statuses/".length);
+            states.set(sha, [{ ...body, creator: { id: 1 } }, ...(states.get(sha) ?? [])]);
+            return {};
+          }
+          if (method === "PATCH") pr.body = body.body;
+          return structuredClone(pr);
+        },
+        statuses: (sha) => states.get(sha) ?? [],
+        reviewerId: () => 1,
+      });
+    assert.equal(((await run()) as unknown[]).length, 1);
+    pr.body = pr.body.replace(/处理：$/m, "处理：已删掉这段");
+    const unpushed = await run();
+    assert.ok(!Array.isArray(unpushed) && "blocked" in unpushed);
+    assert.match(unpushed.blocked, /第 1 条.*还没有新的提交/);
+    pr.head.sha = commit("docs/notes.md", "kept\n");
+    assert.deepEqual(await run(), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 test("a round after a clean one reviews the new commits in full; a new reviewer reviews the whole branch, known findings included", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-autoloop-ledger-"));
   try {
