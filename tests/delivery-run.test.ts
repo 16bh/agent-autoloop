@@ -7,7 +7,8 @@
 // a restarted check that still has no jobs is counted as an execution error instead of returned with its cause and notice;
 // syncing main before a restart saves that restart under the old head, so the next round restarts the same check again;
 // answering a finding without a new commit lets the commit with findings through; a suggestion returns the change; a full check
-// that is still running when the round's half hour is up uses up one of the five tries, so a slow check is returned.
+// that is still running when the round's half hour is up uses up one of the five tries, so a slow check is returned;
+// the poll asks GitHub one question at a time, so a change handed over waits behind twenty seconds of questions.
 // Nothing here reaches GitHub: `gh` is a stand-in first on PATH, and the Git remote is a local folder.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -37,6 +38,11 @@ const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
 const { FAKE_GH_CALLS, FAKE_GH_ROUTES, FAKE_GH_STATUSES, FAKE_GH_BODIES } = process.env;
 const args = process.argv.slice(2);
 appendFileSync(FAKE_GH_CALLS, args.join(" ") + "\\n");
+if (process.env.FAKE_GH_SPANS) {
+  appendFileSync(process.env.FAKE_GH_SPANS, "b");
+  process.on("exit", () => appendFileSync(process.env.FAKE_GH_SPANS, "e"));
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+}
 const answer = JSON.parse(readFileSync(FAKE_GH_ROUTES, "utf8"))[args[1]];
 const written = /\\/statuses\\/(\\w+)$/.exec(args[1]);
 const asked = /\\/commits\\/(\\w+)\\/status\\?/.exec(args[1]);
@@ -271,6 +277,35 @@ test("an item whose label record can't be read does not hold up the others", asy
     events.map((event) => event.id),
     ["example/app#1:0:aaa", "example/app#2:9:bbb"],
   );
+});
+test("the poll asks its questions together, not one after another", async () => {
+  const spans = join(root, "spans.txt");
+  writeFileSync(spans, "");
+  answers({
+    "repos/example/app/issues?state=all&labels=deliver&per_page=100": [
+      { number: 1, pull_request: {} },
+      { number: 2, pull_request: {} },
+    ],
+    "repos/example/app/issues?state=all&labels=ask-owner&per_page=100": [],
+    "repos/example/app/issues/1/events?per_page=100": [{ event: "labeled", id: 8, label: { name: "deliver" } }],
+    "repos/example/app/issues/2/events?per_page=100": [{ event: "labeled", id: 9, label: { name: "deliver" } }],
+    "repos/example/app/pulls/1": { state: "open", head: { sha: "aaa" } },
+    "repos/example/app/pulls/2": { state: "open", head: { sha: "bbb" } },
+  });
+  process.env.FAKE_GH_SPANS = spans;
+  try {
+    const events = await poll("example/app");
+    assert.deepEqual(
+      events.map((event) => event.id),
+      ["example/app#1:8:aaa", "example/app#2:9:bbb"],
+    );
+  } finally {
+    delete process.env.FAKE_GH_SPANS;
+  }
+  // Both label lists overlap, then both items' events and pull requests: never a question alone in flight throughout.
+  const trace = readFileSync(spans, "utf8");
+  assert.match(trace, /^bb/);
+  assert.match(trace, /bbbb/);
 });
 
 const reviewer = join(root, "reviewer.mjs");
