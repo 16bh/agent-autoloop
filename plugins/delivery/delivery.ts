@@ -384,14 +384,20 @@ export async function deliver(
             if (!rerun && stale && Date.parse(stale.updated_at) < began) {
               rerun = true;
               await stopAuto();
-              await io.api(`actions/runs/${stale.id}/rerun-failed-jobs`, {}, "POST");
-              checkStartedAt = io.now?.() ?? Date.now();
-              try {
-                await io.wait();
-              } catch {
-                // The poll's own limit is for a check that never ends, not for the moment a re-run takes to show.
+              // GitHub refusing the re-run (too old a run, one already restarted by hand) leaves the failure as the answer.
+              const again = await io.api(`actions/runs/${stale.id}/rerun-failed-jobs`, {}, "POST").then(
+                () => true,
+                () => false,
+              );
+              if (again) {
+                checkStartedAt = io.now?.() ?? Date.now();
+                try {
+                  await io.wait();
+                } catch {
+                  // The poll's own limit is for a check that never ends, not for the moment a re-run takes to show.
+                }
+                continue;
               }
-              continue;
             }
             throw new DeliveryRefusal(`完整检查没有通过。查看 https://github.com/${repo}/pull/${number}/checks`, head);
           }

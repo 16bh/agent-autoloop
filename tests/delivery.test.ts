@@ -986,6 +986,23 @@ test("a check that had failed before this handoff runs its failed jobs again, on
     assert.equal(state.merges, second === "success" ? 1 : 0);
   }
 });
+test("a re-run GitHub refuses leaves the old failure as the answer", async () => {
+  const { io, state } = fixture();
+  const api = io.api;
+  io.now = () => 1_000_000;
+  const failed = {
+    ...run(1, "head", "completed", "failure"),
+    event: "pull_request",
+    updated_at: new Date(900_000).toISOString(),
+  };
+  io.api = async (path, body, method) => {
+    if (path.startsWith("actions/workflows/check")) return { workflow_runs: [failed] };
+    if (path.includes("rerun")) throw new Error("HTTP 403: This workflow run cannot be retried");
+    return api(path, body, method);
+  };
+  await assert.rejects(() => deliver("example/app", 1, io), /完整检查没有通过/);
+  assert.equal(state.merges, 0);
+});
 test("a check that fails during this handoff is not run again", async () => {
   const { io, state } = fixture();
   const api = io.api;
