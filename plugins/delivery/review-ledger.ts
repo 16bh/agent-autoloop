@@ -6,6 +6,8 @@ const ROUND = /^第 (\d+) 轮(复核)?（([^）\n]+)，([a-z]+(?: \+ [a-z]+)*)�
 const ITEM = /^(\d+)\. /;
 const isRoundLine = (line: string) => /^第 \d+ 轮(?:复核)?（/.test(line);
 const isLowHeader = (line: string) => /^(?:低风险|建议)（/.test(line);
+export const KEPT_HANDLING =
+  /^(?:不改|不修改|不采纳|保留|误报|不成立|不适用|无需|维持|设计如此|有意|接受|不做|暂不|已知|代码不改|说明不改|按既有|按现有)/;
 
 function section(body: string) {
   return /^## Codex 审查[ \t]*(?:\n|$(?![\s\S]))([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(body);
@@ -47,6 +49,31 @@ export function ledger(description: string | null | undefined) {
   const rounds = matches.map(([, number, recheck, signature, effort, head], index) => {
     const text = record.slice(matches[index].index, matches[index + 1]?.index).trim();
     const prefix = record.slice(0, matches[index + 1]?.index);
+    const handlings = new Map<number, string>();
+    let itemNum: number | undefined;
+    let inReply = false;
+    for (const line of text.split("\n")) {
+      const m = ITEM.exec(line);
+      if (m) {
+        itemNum = Number(m[1]);
+        handlings.set(itemNum, "");
+        inReply = false;
+      } else if (isRoundLine(line) || isLowHeader(line)) {
+        itemNum = undefined;
+        inReply = false;
+      } else if (itemNum !== undefined) {
+        const h = /^ +处理：(.*)$/.exec(line);
+        if (h) {
+          inReply = true;
+          handlings.set(itemNum, h[1].trim());
+        } else if (inReply && line.trim()) {
+          handlings.set(itemNum, `${handlings.get(itemNum) ?? ""}\n${line.trim()}`.trim());
+        }
+      }
+    }
+    const claimedFixed = [...handlings]
+      .filter(([, reply]) => reply.length > 0 && !KEPT_HANDLING.test(reply))
+      .map(([num]) => num);
     return {
       number: Number(number),
       kind: (recheck ? "recheck" : "review") as "review" | "recheck",
@@ -55,7 +82,9 @@ export function ledger(description: string | null | undefined) {
       head,
       text,
       // High and medium findings are numbered and require the lead agent's decision; low findings are bulleted only.
-      actionable: text.split("\n").filter((line) => ITEM.test(line)).length,
+      actionable: handlings.size,
+      // Items whose 处理： claims a code fix rather than an explicit 不改/保留/误报 decision.
+      claimedFixed,
       // Bind all earlier rounds too. Removing or editing an old finding invalidates the latest proof, while
       // multi-line 处理： replies and trailing spaces do not trigger false tampering rejections.
       digest: createHash("sha256").update(normalizeForDigest(prefix)).digest("hex"),

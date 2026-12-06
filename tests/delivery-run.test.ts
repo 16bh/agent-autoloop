@@ -571,12 +571,13 @@ test("a failed round in between does not re-review an unanswered commit, and sig
   const key = "repos/example/app/pulls/8";
   writeFileSync(
     bodies,
-    JSON.stringify({ ...written, [key]: written[key].replace("处理：", "处理：不改，已核实是预期行为") }),
+    JSON.stringify({ ...written, [key]: written[key].replace(/处理：$/m, "处理：不改，已核实是预期行为") }),
   );
   answers(delivering(openPr));
   const fourth = await run("example/app", about(8), true).catch((error) => error.message);
   assert.equal(timesReviewed(), 1);
-  assert.doesNotMatch(String(fourth), /第 1 条|审查清单已出/);
+  assert.doesNotMatch(String(fourth), /第 1 条|审查清单已出|恢复.*审查记录/);
+  assert.match(readFileSync(calls, "utf8"), /actions\/workflows\/check\.yml\/runs/);
 });
 test("a low-risk finding alone is recorded for reference and does not pause delivery", async () => {
   startOver();

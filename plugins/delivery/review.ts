@@ -399,6 +399,7 @@ async function runReviewer(
     sessionDir?: string;
     persist: boolean;
     resume?: string;
+    sessionEffort?: string;
   },
 ) {
   prepareSnapshotDir(snapshotDir);
@@ -446,7 +447,7 @@ async function runReviewer(
       session.repo,
       session.prNumber,
       session.slot,
-      { sessionId: sid, model, effort, snapshotDir },
+      { sessionId: sid, model, effort: session.sessionEffort ?? effort, snapshotDir },
       session.sessionDir,
     );
   }
@@ -522,14 +523,28 @@ function mergeBase(bare: string, a: string, b: string) {
   }
 }
 
-/** Distinguish forward commits, clean rebases onto a newer main, and genuine rewinds to pre-review history. */
+function cleanRebaseTree(bare: string, currBase: string, previousHead: string) {
+  try {
+    return git(bare, "merge-tree", "--write-tree", "--no-messages", currBase, previousHead).split("\n")[0]?.trim();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Distinguish forward commits, clean rebases onto a newer main, and genuine rewinds or rewrites of reviewed history. */
 function classifyHistory(bare: string, main: string, previousHead: string, head: string) {
   if (previousHead === head) return "same" as const;
   if (descends(bare, previousHead, head)) return "forward" as const;
   if (descends(bare, head, previousHead) || descends(bare, head, main)) return "rewound" as const;
   const prevBase = mergeBase(bare, main, previousHead);
   const currBase = mergeBase(bare, main, head);
-  if (prevBase && currBase && prevBase !== currBase && descends(bare, prevBase, currBase)) return "rebased" as const;
+  if (prevBase && currBase && prevBase !== currBase && descends(bare, prevBase, currBase)) {
+    const expectedTree = cleanRebaseTree(bare, currBase, previousHead);
+    if (expectedTree) {
+      const trees = git(bare, "rev-list", "--format=%T", `${currBase}..${head}`).split("\n");
+      if (trees.includes(expectedTree)) return "rebased" as const;
+    }
+  }
   return "rewound" as const;
 }
 
@@ -594,6 +609,16 @@ export async function reviewDelivery(
     const sinceDiff = history === "same" ? null : since ? scope(bare, main, head, config, since) : changed;
 
     if (latestRound.actionable > 0) {
+      // If the lead claimed a code fix in 处理： (rather than an explicit 不改/保留/误报 decision) without pushing a new
+      // code commit since the reviewed head, refuse so a forgotten `git push` cannot slip past as "already fixed".
+      if ((!sinceDiff || !sinceDiff.needsReview) && latestRound.claimedFixed.length > 0) {
+        const items = latestRound.claimedFixed.map((n) => `第 ${n} 条`).join("、");
+        return {
+          blocked:
+            `${items} 写了修复说明，但分支相对上一轮审查（${latestRound.head.slice(0, 7)}）还没有新的代码提交。` +
+            `请先推送修复提交后再交付；如果决定不改，请把对应“处理：”明确写为“不改，原因……”。`,
+        };
+      }
       // Every high/medium finding has been explicitly answered by the lead developer.
       // Reviewer has no veto: if no new code was pushed, or this is an ordinary path, or the single high-risk fix
       // recheck already ran, proceed directly to checks & merge.
@@ -624,9 +649,12 @@ export async function reviewDelivery(
   const found: Finding[] = [];
   for (const [index, reviewer] of reviewers.entries()) {
     const slot = String(index + 1);
-    const saved = persistSession && !rewound ? readReviewSession(repoKey, pr.number, slot, options.sessionDir) : null;
+    const saved =
+      persistSession && policyCovered && !rewound
+        ? readReviewSession(repoKey, pr.number, slot, options.sessionDir)
+        : null;
     const model = reviewer.model ?? "gpt-6.2-sol";
-    const canResume = !!saved && (reviewer.command ? true : saved.model === model);
+    const canResume = !!saved && (reviewer.command ? true : saved.model === model) && saved.effort === efforts[index];
     const slotSnapshot = persistSession
       ? canResume
         ? saved!.snapshotDir
@@ -639,6 +667,7 @@ export async function reviewDelivery(
       sessionDir: options.sessionDir,
       persist: persistSession,
       resume: canResume ? saved!.sessionId : undefined,
+      sessionEffort: efforts[index],
     });
     for (const finding of results) {
       if (isRecheck && !isActionable(finding)) continue;

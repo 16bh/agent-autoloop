@@ -300,8 +300,17 @@ console.log(JSON.stringify({findings}));
     assert.equal(saved?.sessionId, sid);
     assert.equal(rounds()[0].resume, null);
 
+    // Claiming a code fix without pushing a new code commit is blocked (prevents forgotten git push).
+    const afterRound1 = pr.body;
+    pr.body = afterRound1.replace(/处理：$/m, "处理：已修复越权校验");
+    const unpushed = await run();
+    assert.ok(!Array.isArray(unpushed) && "blocked" in unpushed);
+    assert.match(unpushed.blocked, /第 1 条.*还没有新的代码提交/);
+    assert.ok(!Array.isArray(await run(true)) && "blocked" in ((await run(true)) as object));
+    assert.equal(rounds().length, 1);
+
     // Answering 不改 with no new code commit passes immediately (no veto, no Round 2).
-    pr.body = pr.body.replace("处理：", "处理：不改，已确认内部接口");
+    pr.body = afterRound1.replace(/处理：$/m, "处理：不改，已确认内部接口");
     assert.deepEqual(await run(true), []);
     assert.deepEqual(await run(), []);
     assert.equal(rounds().length, 1);
@@ -331,9 +340,14 @@ console.log(JSON.stringify({findings}));
     assert.deepEqual(await run(true), { changed: true });
     pr.head.sha = secondHead;
 
-    // A clean forward rebase onto a newer main does NOT reset the completed recheck into a 3rd round.
+    // A branch moved onto a newer main that rewrites/drops reviewed content is treated as rewound, not a clean rebase.
     git("switch", "-q", "main");
     currentMain = commit("other.txt", "main moved forward\n");
+    git("switch", "-q", "-c", "rewritten", "main");
+    pr.head.sha = commit("auth/login.ts", "rewritten from scratch\n");
+    assert.deepEqual(await run(true), { changed: true });
+
+    // A clean forward rebase onto a newer main does NOT reset the completed recheck into a 3rd round.
     git("switch", "-q", "feat");
     git("rebase", "-q", "main");
     pr.head.sha = commit("auth/login.ts", "clean final fix\n");
@@ -472,4 +486,99 @@ test("the first review fills an empty heading at the end of the pull request des
   const body = initial.append(renderRound(initial, "codex/m", ["high"], "a".repeat(40), []));
   assert.equal(body.match(/^## Codex 审查$/gm)?.length, 1);
   assert.equal(ledger(body).rounds[0]?.number, 1);
+});
+
+test("policy upgrade on a high-risk PR starts a fresh review session instead of resuming the prior policy session", async () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-autoloop-session-policy-"));
+  const sessions = join(root, "sessions");
+  try {
+    const repo = join(root, "repo");
+    mkdirSync(repo);
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    const commit = (path: string, text: string) => {
+      mkdirSync(join(repo, path, ".."), { recursive: true });
+      writeFileSync(join(repo, path), text);
+      git("add", path);
+      git("commit", "-qm", path);
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "-q", "-b", "main");
+    const main = commit("AGENTS.md", "## 审查要点\n保住权限。\n");
+    git("switch", "-q", "-c", "feat");
+    const reviewer = join(root, "review.mjs");
+    const sid1 = "33333333-4444-5555-6666-777777777777";
+    const sid2 = "88888888-9999-aaaa-bbbb-cccccccccccc";
+    writeFileSync(
+      reviewer,
+      `import fs from 'node:fs';
+const resume = process.env.AGENT_REVIEW_RESUME ?? null;
+const log = process.argv[3];
+const count = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\\n').length : 0;
+fs.appendFileSync(log, JSON.stringify({ resume, tag: process.argv[4] ?? 'v1' }) + '\\n');
+if (!resume) console.error('session id: ' + (count === 0 ? '${sid1}' : '${sid2}'));
+console.log(JSON.stringify({ findings: [{ level: '高', title: '越权', how: '直接调用', text: '缺校验' }] }));
+`,
+    );
+    const reviewed = join(root, "reviews.jsonl");
+    const rounds = () =>
+      readFileSync(reviewed, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+    const baseCfg = settings({
+      repo: "example/app",
+      internal: [],
+      review: {
+        points: "AGENTS.md",
+        xhigh: ["auth/*"],
+        command: [process.execPath, reviewer, "{input}", reviewed, "v1"],
+        trusted: [1],
+      },
+    });
+    const pr = { number: 12, head: { sha: commit("auth/a.ts", "v1\n") }, labels: [], body: "" };
+    const states = new Map<string, any[]>();
+    const run = (cfg = baseCfg) =>
+      reviewDelivery(repo, join(root, "snapshot"), main, pr, cfg, {
+        api: async (path, body, method) => {
+          if (path.startsWith("statuses/")) {
+            const sha = path.slice("statuses/".length);
+            states.set(sha, [{ ...body, creator: { id: 1 } }, ...(states.get(sha) ?? [])]);
+            return {};
+          }
+          if (method === "PATCH") pr.body = body.body;
+          return structuredClone(pr);
+        },
+        statuses: (sha) => states.get(sha) ?? [],
+        reviewerId: () => 1,
+        repo: "example/app",
+        sessionDir: sessions,
+      });
+
+    await run(baseCfg);
+    assert.equal(readReviewSession("example/app", 12, "1", sessions)?.sessionId, sid1);
+
+    // Upgrade reviewer policy/command: must NOT resume sid1 even though the PR and slot match.
+    const upgradedCfg = settings({
+      repo: "example/app",
+      internal: [],
+      review: {
+        points: "AGENTS.md",
+        xhigh: ["auth/*"],
+        command: [process.execPath, reviewer, "{input}", reviewed, "v2"],
+        trusted: [1],
+      },
+    });
+    pr.body = pr.body.replace(/处理：$/m, "处理：已修");
+    pr.head.sha = commit("auth/a.ts", "v2\n");
+    await run(upgradedCfg);
+    assert.equal(rounds()[1].resume, null);
+    assert.equal(readReviewSession("example/app", 12, "1", sessions)?.sessionId, sid2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
