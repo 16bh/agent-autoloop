@@ -252,7 +252,7 @@ const dir=process.env.AGENT_REVIEW_DIR||process.cwd();
 fs.appendFileSync(process.argv[3],JSON.stringify({diff,prompt,resume,dir})+'\\n');
 if(!resume) console.error('session id: ${sid}');
 const findings=[];
-if(/^\\+.*bad auth/m.test(diff))findings.push({level:'高',title:'越权',how:'直接访问接口',text:'绕过鉴权'});
+if(/^\\+.*bad auth/m.test(diff))findings.push({level:'高',title:'\`docs/notes.md\` 要求的校验在 \`auth/login.ts:1\` 缺失，越权',how:'直接访问接口',text:'绕过鉴权'});
 if(/^\\+.*still bad/m.test(diff)){
   findings.push({level:'中',title:'原第 1 条未修全',how:'缺回退校验',text:'仍有缺口'});
   findings.push({level:'低',title:'不应出现的低风险',how:'极少发生',text:'噪音'});
@@ -268,7 +268,7 @@ console.log(JSON.stringify({findings}));
         .map((line) => JSON.parse(line));
     const config = settings({
       repo: "example/app",
-      internal: ["docs/*.md"],
+      internal: ["docs/**"],
       review: {
         points: "AGENTS.md",
         xhigh: ["auth/*"],
@@ -312,7 +312,8 @@ console.log(JSON.stringify({findings}));
     assert.ok(!Array.isArray(await run(true)) && "blocked" in ((await run(true)) as object));
     assert.equal(rounds().length, 1);
 
-    // A push that only takes text out of an internal document does not answer a finding on code.
+    // A push that only takes text out of an internal document does not answer a finding on code, even when its
+    // title names that document before the code it is about.
     const beforeDocsPush = pr.head.sha;
     pr.head.sha = commit("docs/notes.md", "kept\n");
     const docsOnly = await run();
