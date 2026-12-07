@@ -6,7 +6,8 @@
 // newer main triggers a third round while a genuine rewind escapes re-review, a reviewer renamed by policy reviews the
 // whole branch again, a final heading without a newline swallows the first review round, or a pushed fix that only
 // takes text out of an internal document is refused as never pushed when the finding was on that document, or lets a
-// finding on code through as fixed, or rejects a prose finding whose internal-document path contains spaces.
+// finding on code through as fixed, or rejects a prose finding whose internal-document path contains spaces, or
+// reads the prose after a document's name as part of its path.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +15,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { settings } from "../plugins/delivery/project.ts";
-import { readSharedPolicy, reviewDelivery, selectReview, codexCommand } from "../plugins/delivery/review.ts";
+import {
+  findingPath,
+  readSharedPolicy,
+  reviewDelivery,
+  selectReview,
+  codexCommand,
+} from "../plugins/delivery/review.ts";
 import { reviewCovers, reviewSignature } from "../plugins/delivery/review-policy.ts";
 import { ledger, renderRound } from "../plugins/delivery/review-ledger.ts";
 import { cleanupReviewSession, readReviewSession } from "../plugins/delivery/review-sessions.ts";
@@ -442,6 +449,20 @@ console.log(JSON.stringify({findings:/^\\+.*how the change went/m.test(diff)?[{l
     rmSync(root, { recursive: true, force: true });
   }
 });
+test("a finding's path is the one its title opens with: quoted paths may hold spaces, unquoted ones end at a space", () => {
+  const cases: [string, string | undefined][] = [
+    ["**[中] `docs/review notes.md:2` 记了改动经过", "docs/review notes.md"],
+    ["**[中] 「docs/review notes.md：2」 记了改动经过", "docs/review notes.md"],
+    ["**[中] docs/notes.md:3–5 和合并请求说明重复", "docs/notes.md"],
+    ["**[高] engine/plugins/delivery/review.ts:635、646 仅删文档也能跳过复核", "engine/plugins/delivery/review.ts"],
+    // The document is named first but the line is in code: no path is read, so the finding counts as one on code.
+    ["**[高] `docs/notes.md` 要求的校验在 `auth/login.ts:1` 缺失", undefined],
+    ["**[高] docs/notes.md 要求的校验在 auth/login.ts:1 缺失", undefined],
+    ["**[中] 记了改动经过", undefined],
+  ];
+  for (const [title, path] of cases) assert.equal(findingPath(title), path, title);
+});
+
 test("a round after a clean one reviews the new commits in full; a new reviewer reviews the whole branch, known findings included", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-autoloop-ledger-"));
   try {
