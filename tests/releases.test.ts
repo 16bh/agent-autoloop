@@ -24,6 +24,8 @@ import { updateCode } from "../cli/update.ts";
 import { releaseOf } from "../host/version.ts";
 
 const PUBLISHED = "https://github.com/KKKKhazix/agent-autoloop.git";
+const PUBLISHED_HTTPS = "https://github.com/KKKKhazix/agent-autoloop";
+const PUBLISHED_SSH = "git@github.com:KKKKhazix/agent-autoloop.git";
 const script = join(import.meta.dirname, "..", "install.sh");
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "agent-autoloop-releases-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -32,7 +34,7 @@ const original = join(dir, "published");
 const gitConfig = join(dir, "gitconfig");
 writeFileSync(
   gitConfig,
-  `[url "file://${original}"]\n\tinsteadOf = ${PUBLISHED}\n[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n`,
+  `[url "file://${original}"]\n\tinsteadOf = ${PUBLISHED}\n\tinsteadOf = ${PUBLISHED_HTTPS}\n\tinsteadOf = ${PUBLISHED_SSH}\n[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n`,
 );
 process.env.GIT_CONFIG_GLOBAL = gitConfig;
 process.env.GIT_CONFIG_SYSTEM = "/dev/null";
@@ -71,6 +73,15 @@ test("an update goes to the newest release, by version number, not to main", () 
   assert.deepEqual(done, { changed: true, to: "v1.10.0" });
   assert.equal(at(root), versions["v1.10.0"]);
   assert.equal(releaseOf(root), "v1.10.0");
+});
+
+test("official repository URLs over HTTPS or SSH all follow releases", () => {
+  for (const remote of [PUBLISHED_HTTPS, PUBLISHED_SSH]) {
+    const root = copy("--branch", "v1.2.0", PUBLISHED);
+    git(root, "config", "remote.origin.url", remote);
+    assert.deepEqual(updateCode(root), { changed: true, to: "v1.10.0" }, remote);
+    assert.equal(at(root), versions["v1.10.0"], remote);
+  }
 });
 
 test("with nothing newer it says so, and nothing has changed", () => {
@@ -147,6 +158,14 @@ function install(person: string, env: NodeJS.ProcessEnv = {}) {
     err: done.stderr,
   };
 }
+
+test("the installer recognizes the official repository's SSH URL", () => {
+  const person = join(dir, "official-ssh");
+  mkdirSync(person);
+  const it = install(person, { AGENT_AUTOLOOP_REPO: PUBLISHED_SSH });
+  assert.equal(at(it.app), versions["v1.10.0"]);
+  assert.match(it.said(), /^v1\.10\.0 init --no-service/);
+});
 
 test("the installer installs the newest release, and running it again moves on to a newer one", () => {
   const person = join(dir, "someone");
