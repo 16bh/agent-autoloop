@@ -3,7 +3,8 @@
 // made before releases, sitting on main, is left there; a copy from a repository given by hand is sent to tags it was never
 // asked to follow, or run over with the installer and left unable to update; a failed look at the releases counts as being
 // up to date or as there being none, which would install main, or an update with nothing new restarts the service; installing says
-// something about detached HEADs; a copy that fetched only its own tag can't say which release it is. No network: git's own insteadOf points the public address at a repository made here.
+// something about detached HEADs; a copy that fetched only its own tag can't say which release it is; the public repository
+// reached over SSH or without .git is taken for one given by hand, or an address that only looks like it is taken for it. No network: git's own insteadOf points the public address at a repository made here.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -26,6 +27,12 @@ import { releaseOf } from "../host/version.ts";
 const PUBLISHED = "https://github.com/KKKKhazix/agent-autoloop.git";
 const PUBLISHED_HTTPS = "https://github.com/KKKKhazix/agent-autoloop";
 const PUBLISHED_SSH = "git@github.com:KKKKhazix/agent-autoloop.git";
+/** Addresses that only look like the public one: another repository of the same owner, a fork, another host. */
+const LOOKALIKES = [
+  "git@github.com:KKKKhazix/agent-autoloop-next.git",
+  "ssh://git@github.com/someone/agent-autoloop.git",
+  "https://github.com.example/KKKKhazix/agent-autoloop.git",
+];
 const script = join(import.meta.dirname, "..", "install.sh");
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "agent-autoloop-releases-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -34,7 +41,7 @@ const original = join(dir, "published");
 const gitConfig = join(dir, "gitconfig");
 writeFileSync(
   gitConfig,
-  `[url "file://${original}"]\n\tinsteadOf = ${PUBLISHED}\n\tinsteadOf = ${PUBLISHED_HTTPS}\n\tinsteadOf = ${PUBLISHED_SSH}\n[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n`,
+  `[url "file://${original}"]\n\tinsteadOf = ${PUBLISHED}\n\tinsteadOf = ${PUBLISHED_HTTPS}\n\tinsteadOf = ${PUBLISHED_SSH}\n${LOOKALIKES.map((url) => `\tinsteadOf = ${url}\n`).join("")}[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n`,
 );
 process.env.GIT_CONFIG_GLOBAL = gitConfig;
 process.env.GIT_CONFIG_SYSTEM = "/dev/null";
@@ -81,6 +88,14 @@ test("official repository URLs over HTTPS or SSH all follow releases", () => {
     git(root, "config", "remote.origin.url", remote);
     assert.deepEqual(updateCode(root), { changed: true, to: "v1.10.0" }, remote);
     assert.equal(at(root), versions["v1.10.0"], remote);
+  }
+});
+
+test("an address that only looks like the public repository follows its own branch, not the releases", () => {
+  for (const remote of LOOKALIKES) {
+    const root = copy(remote);
+    assert.deepEqual(updateCode(root), { changed: false, to: null }, remote);
+    assert.equal(at(root), at(original), remote);
   }
 });
 
@@ -165,6 +180,13 @@ test("the installer recognizes the official repository's SSH URL", () => {
   const it = install(person, { AGENT_AUTOLOOP_REPO: PUBLISHED_SSH });
   assert.equal(at(it.app), versions["v1.10.0"]);
   assert.match(it.said(), /^v1\.10\.0 init --no-service/);
+});
+
+test("the installer takes an address that only looks like the public repository as one given by hand", () => {
+  const person = join(dir, "lookalike");
+  mkdirSync(person);
+  const it = install(person, { AGENT_AUTOLOOP_REPO: LOOKALIKES[0] });
+  assert.equal(at(it.app), at(original));
 });
 
 test("the installer installs the newest release, and running it again moves on to a newer one", () => {
