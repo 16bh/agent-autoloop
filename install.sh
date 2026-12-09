@@ -24,7 +24,8 @@ END
 }
 
 published_remote() {
-  normalized=${1%/}
+  normalized=$1
+  while [ "${normalized%/}" != "$normalized" ]; do normalized=${normalized%/}; done
   normalized=${normalized%.git}
   case "$normalized" in
     "https://github.com/$PUBLISHED_PATH" | "git@github.com:$PUBLISHED_PATH" | "ssh://git@github.com/$PUBLISHED_PATH") return 0 ;;
@@ -48,7 +49,7 @@ fi
 release=""
 if published_remote "$from"; then
   # On a line of its own: in a pipe, not getting an answer would look like there being no releases.
-  tags=$(git ls-remote --refs --tags "$PUBLISHED" 'v*')
+  tags=$(git ls-remote --refs --tags "$from" 'v*')
   release=$(printf '%s\n' "$tags" | sed -n 's#.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' |
     sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1)
 fi

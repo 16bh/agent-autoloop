@@ -10,7 +10,8 @@
 // that is still running when the round's half hour is up uses up one of the five tries, so a slow check is returned;
 // the poll asks GitHub one question at a time, so a change handed over waits behind twenty seconds of questions; without a
 // notify command, a check that fails while the handoff waits, or before the hub retries a refused round, is taken for one that
-// failed before the delivery was asked for and run again.
+// failed before the delivery was asked for and run again, or so is one failing before a handoff GitHub turned away at first
+// comes back.
 // Nothing here reaches GitHub: `gh` is a stand-in first on PATH, and the Git remote is a local folder.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -543,6 +544,49 @@ test("a check that fails while a handoff waits on it is the answer, not one to r
     t.mock.restoreAll();
     assert.doesNotMatch(readFileSync(calls, "utf8"), /rerun-failed-jobs/, handedOff ? "handed off" : "plain");
   }
+});
+
+test("a handoff that GitHub turned away at first still began when it was asked for", async (t) => {
+  startOver();
+  reviewFinds([]);
+  const checks = `repos/example/app/actions/workflows/check.yml/runs?head_sha=${code}&event=pull_request&per_page=100`;
+  const notify = join(root, "notify-ignored.mjs");
+  writeFileSync(notify, `#!${process.execPath}\nfor await (const _ of process.stdin);\n`, { mode: 0o755 });
+  // Asked at noon, and GitHub fails the very first look at the item, so the round comes back in a minute.
+  answers({ "repos/example/app/issues/8": { fail: "gh: HTTP 502" } });
+  t.mock.method(Date, "now", () => Date.parse("2026-11-12T12:00:00Z"));
+  const asked = { events: [{ subject: "example/app#8", receivedAt: "2026-11-12T12:00:00.000Z" }] };
+  const first = readMessage(await run("example/app", asked, true, { notifyCommand: notify }));
+  t.mock.restoreAll();
+  const [retry] = (first.receipt as any).later;
+
+  // The check fails half a minute after the ask; the round the timer wakes holds only the timer's own, later event.
+  answers({
+    ...delivering(openPr),
+    [checks]: {
+      workflow_runs: [
+        {
+          id: 13,
+          head_sha: code,
+          event: "pull_request",
+          status: "completed",
+          conclusion: "failure",
+          run_attempt: 1,
+          created_at: "2026-11-12T11:50:00Z",
+          updated_at: "2026-11-12T12:00:30Z",
+        },
+      ],
+    },
+    "repos/example/app/actions/runs/13/jobs?filter=latest&per_page=100": {
+      jobs: [{ name: "check", status: "completed", conclusion: "failure" }],
+    },
+    edit: {},
+  });
+  t.mock.method(Date, "now", () => Date.parse("2026-11-12T12:01:00Z"));
+  const woken = { events: [{ subject: "example/app#8", receivedAt: "2026-11-12T12:01:00.000Z" }], timers: [retry] };
+  assert.match(await run("example/app", woken, true, { notifyCommand: notify }), /交付退回：完整检查没有通过/);
+  t.mock.restoreAll();
+  assert.doesNotMatch(readFileSync(calls, "utf8"), /rerun-failed-jobs/);
 });
 
 test("a round the hub retries after a refusal began when the delivery was asked for, so the same failure isn't run again", async (t) => {

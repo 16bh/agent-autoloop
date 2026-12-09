@@ -4,7 +4,8 @@
 // asked to follow, or run over with the installer and left unable to update; a failed look at the releases counts as being
 // up to date or as there being none, which would install main, or an update with nothing new restarts the service; installing says
 // something about detached HEADs; a copy that fetched only its own tag can't say which release it is; the public repository
-// reached over SSH or without .git is taken for one given by hand, or an address that only looks like it is taken for it. No network: git's own insteadOf points the public address at a repository made here.
+// reached over SSH or without .git is taken for one given by hand, or asked for its releases over HTTPS, or an address that only
+// looks like it is taken for it; the installer and update read one address differently. No network: git's own insteadOf points the public address at a repository made here.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -174,12 +175,26 @@ function install(person: string, env: NodeJS.ProcessEnv = {}) {
   };
 }
 
-test("the installer recognizes the official repository's SSH URL", () => {
+test("the installer recognizes the official repository's SSH URL, and asks it for the releases", () => {
   const person = join(dir, "official-ssh");
   mkdirSync(person);
-  const it = install(person, { AGENT_AUTOLOOP_REPO: PUBLISHED_SSH });
+  // Someone who reaches GitHub over SSH only: asking the HTTPS address for the releases would stop the install.
+  const sshOnly = join(person, "gitconfig");
+  writeFileSync(
+    sshOnly,
+    `[url "file://${original}"]\n\tinsteadOf = ${PUBLISHED_SSH}\n[url "file://${dir}/nowhere/"]\n\tinsteadOf = https://github.com/\n`,
+  );
+  const it = install(person, { AGENT_AUTOLOOP_REPO: PUBLISHED_SSH, GIT_CONFIG_GLOBAL: sshOnly });
   assert.equal(at(it.app), versions["v1.10.0"]);
   assert.match(it.said(), /^v1\.10\.0 init --no-service/);
+});
+
+test("the installer and update read the public address the same way, however many slashes end it", () => {
+  const person = join(dir, "slashes");
+  mkdirSync(person);
+  const it = install(person, { AGENT_AUTOLOOP_REPO: `${PUBLISHED_HTTPS}//` });
+  assert.equal(at(it.app), versions["v1.10.0"]);
+  assert.deepEqual(updateCode(it.app), { changed: false, to: "v1.10.0" });
 });
 
 test("the installer takes an address that only looks like the public repository as one given by hand", () => {

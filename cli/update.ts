@@ -3,7 +3,6 @@
 // fail on a copy it had moved.
 import { spawnSync } from "node:child_process";
 
-const PUBLISHED = "https://github.com/KKKKhazix/agent-autoloop.git";
 const PUBLISHED_PATH = "KKKKhazix/agent-autoloop";
 const RELEASE = /refs\/tags\/(v(\d+)\.(\d+)\.(\d+))$/;
 

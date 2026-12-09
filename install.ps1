@@ -21,10 +21,10 @@ function Invoke-RepoGit {
 $from = $repository
 if (Test-Path (Join-Path $app '.git')) { $from = Invoke-RepoGit -C $app config --get remote.origin.url }
 $release = $null
-$normalizedFrom = $from.TrimEnd('/') -replace '\.git$', ''
+$normalizedFrom = $from.Trim().TrimEnd('/') -creplace '\.git$', ''
 $publishedRemotes = @("https://github.com/$publishedPath", "git@github.com:$publishedPath", "ssh://git@github.com/$publishedPath")
-if ($publishedRemotes -contains $normalizedFrom) {
-    $tags = Invoke-RepoGit ls-remote --refs --tags $published 'v*'
+if ($publishedRemotes -ccontains $normalizedFrom) {
+    $tags = Invoke-RepoGit ls-remote --refs --tags $from 'v*'
     $versions = @($tags | ForEach-Object { if ($_ -match 'refs/tags/(v\d+\.\d+\.\d+)$') { $Matches[1] } } | Sort-Object { [version]$_.Substring(1) })
     if ($versions.Count) { $release = $versions[-1] }
 }
