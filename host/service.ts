@@ -306,5 +306,9 @@ export function leftToSystem() {
 /** New code counts once what's running starts again. What can't be restarted from here is said back, for the owner. */
 export function restartService() {
   if (serviceRunning()) return void installService();
-  return leftToSystem();
+  const system = leftToSystem();
+  if (system) return system;
+  if (runningUp() !== null) {
+    return "中台是手动启动的；先结束正在运行的 agent-autoloop up，再重新运行 agent-autoloop up 才会用上新版。";
+  }
 }
