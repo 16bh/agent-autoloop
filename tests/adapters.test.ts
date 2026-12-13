@@ -410,6 +410,29 @@ test("Codex: at its usage limit it says when that resets", () => {
   assert.equal(said.limitedUntil, undefined, "what the agent wrote is not Codex saying it");
 });
 
+test("Codex: the plans whose limit says Try again at are read too, and a time already gone by stays gone by", (t) => {
+  // Enterprise and Edu, and a plan Codex doesn't know, start the sentence there instead of after "or" (codex-rs
+  // protocol/src/error.rs, retry_suffix). Codex gives only the time when the reset falls on its own today, so a time
+  // already past when the worker reads it, as after the Mac slept through it, is a limit that is over, not tomorrow's.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 13, 14, 0) });
+  const until = (when: string) => {
+    const message = `You’ve hit your usage limit. Try again ${when}`;
+    const events = [
+      { type: "thread.started", thread_id: "t" },
+      { type: "turn.failed", error: { message } },
+    ];
+    return codex.read(events.map((event) => JSON.stringify(event)).join("\n"), 1, "").limitedUntil;
+  };
+  assert.equal(until("at Dec 14th, 2026 1:26 AM."), new Date(2026, 11, 14, 1, 26).toISOString());
+  assert.equal(until("at 3:05 PM."), new Date(2026, 11, 13, 15, 5).toISOString());
+  assert.equal(
+    until("at 1:26 PM."),
+    new Date(2026, 11, 13, 13, 26).toISOString(),
+    "past: the hub tries again as usual",
+  );
+  assert.equal(until("later."), new Date(2026, 11, 13, 15, 0).toISOString(), "no time given: an hour");
+});
+
 test("Codex: a turn that got going says so, however it ended; one that never did doesn't", () => {
   const lines = (...events: object[]) => events.map((event) => JSON.stringify(event)).join("\n");
   const thread = { type: "thread.started", thread_id: "t" };

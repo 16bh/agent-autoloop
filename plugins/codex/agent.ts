@@ -90,15 +90,22 @@ function inThePackage(local: string) {
  */
 function limitedUntil(error: string | undefined) {
   if (!error || !/hit your usage limit/i.test(error)) return {};
-  const at = /try again at (.+?)\.?$/.exec(error)?.[1] ?? "";
-  const clock = /^(\d{1,2}):(\d{2}) ([AP]M)$/.exec(at);
-  let when = Date.parse(at.replace(/(\d)(st|nd|rd|th),/, "$1,"));
+  const at =
+    /\btry again at ([a-z]+ \d{1,2}(?:st|nd|rd|th)?, \d{4} \d{1,2}:\d{2} [ap]m|\d{1,2}:\d{2} [ap]m)\b/i.exec(
+      error,
+    )?.[1] ??
+    /\btry again at ([^\r\n]+?)\.?[ \t\r]*$/im.exec(error)?.[1] ??
+    "";
+  const clock = /^(\d{1,2}):(\d{2}) ([AP]M)$/i.exec(at);
+  let when = Date.parse(at.replace(/(\d)(st|nd|rd|th),/i, "$1,"));
+  const now = Date.now();
   if (clock) {
-    const today = new Date();
-    today.setHours((Number(clock[1]) % 12) + (clock[3] === "PM" ? 12 : 0), Number(clock[2]), 0, 0);
+    // Only a reset on Codex's own today is given as a time alone: one already past is over, not tomorrow's.
+    const today = new Date(now);
+    today.setHours((Number(clock[1]) % 12) + (clock[3].toUpperCase() === "PM" ? 12 : 0), Number(clock[2]), 0, 0);
     when = today.getTime();
   }
-  return { limitedUntil: new Date(Number.isNaN(when) ? Date.now() + 60 * 60_000 : when).toISOString() };
+  return { limitedUntil: new Date(Number.isNaN(when) ? now + 60 * 60_000 : when).toISOString() };
 }
 
 export default {
