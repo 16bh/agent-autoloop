@@ -21,6 +21,8 @@ description: 配置 Agent 自动化中台：加规则、接新的事件插件、
 
 改 `rules.json`，运行 `agent-autoloop check`。几秒内生效；写错了旧规则继续跑，并推一张卡片说错在哪。`agent-autoloop rules explain [文件]` 列出规则生效的样子和下次定时，`agent-autoloop emit <类型> --dry-run` 预演一条事件会派给谁，两个都只看本机文件（`rules explain` 不写文件时看 `rules.json`），不连接中台。尚未领取的任务在领活时一起更新 Agent、目录和权限；已领取任务的 Job 配置与接单程序保留到这次执行结束。
 
+用户还没配规则、刚接手一个项目，或问“这个项目哪些事适合交给 Agent”时，先替他看项目再配：读项目自己写下的约定（`AGENTS.md`、`CLAUDE.md`、`CONTRIBUTING.md`、`package.json` 的脚本、CI 配置，有 `docs/decisions.md`、`docs/declined.md` 也读），用 `agent-autoloop rules explain` 对照已有规则找缺口，列三到五条候选给他挑。每条写清什么事件触发、交给哪个 Agent、在哪个目录、照什么做，以及依据出自哪份文件的哪一处；能套 `examples/recipes/` 的先说套哪个。只读项目里本来就有的文件和他点名的资料，读不了就停下问；仓库的要求不等于他本人的习惯，没写下来的不要猜成他的偏好。他挑了再写进 `rules.json`，用 `agent-autoloop check` 校验。
+
 每条规则回答五个问题：什么事件（`when`），交给谁（`to`），在哪（`cwd`），照什么做（`skill`、`prompt`），要不要告诉用户（`tell`，默认只在有卡片时）。
 
 ```json
