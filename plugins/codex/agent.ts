@@ -1,7 +1,7 @@
 // Codex: the user's own, installed and signed in by them. A run is a `codex exec` in the background; its thread is kept
 // on disk, so a retry or an answer can go on in it, and the link opens it in the app.
 import { execFileSync } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readlinkSync, statSync } from "node:fs";
 import path from "node:path";
 import { commandLine, powershell, psQuote } from "../../host/command.ts";
 import { findProgram, tail, type Adapter } from "../../worker/agents.ts";
@@ -19,22 +19,14 @@ export function inTheApp() {
   // codex.exe rather than one path an update rewrites: on 2026-11-20 and 2026-11-21 both morning rules failed with
   // 找不到 codex while the program sat in the folder beside the one PATH named.
   const local = process.env.LOCALAPPDATA;
-  const root = local ? path.join(local, "OpenAI", "Codex", "bin") : null;
-  if (!root) return mac;
+  if (!local) return mac;
+  const root = path.join(local, "OpenAI", "Codex", "bin");
   // An update is emptying these folders while this runs, so each is read on its own and one that has gone is left out:
   // a throw here reaches the round as whichever path vanished rather than as 找不到 codex.
-  const folders = (() => {
-    try {
-      return readdirSync(root, { withFileTypes: true });
-    } catch {
-      // No Codex desktop install, or a bin this account can't read as a folder.
-      return [];
-    }
-  })();
+  const copied = folders(root).map((folder) => path.join(root, folder, "codex.exe"));
   const found: { file: string; at: number }[] = [];
-  for (const entry of folders) {
-    if (!entry.isDirectory()) continue;
-    const file = path.join(root, entry.name, "codex.exe");
+  // The copies first: of two as new as each other, the one outside the package is the one known to start from here.
+  for (const file of [...copied, ...inThePackage(local)]) {
     try {
       found.push({ file, at: statSync(file).mtimeMs });
     } catch {
@@ -42,6 +34,54 @@ export function inTheApp() {
     }
   }
   return [...found.sort((a, b) => b.at - a.at).map((codex) => codex.file), ...mac];
+}
+
+/** The folders in one, or none: no Codex desktop install, or something this account can't read as a folder. */
+function folders(at: string) {
+  try {
+    return readdirSync(at, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The codex.exe inside the app's Microsoft Store package. An app that runs that one where it is stops copying it out,
+ * and the last copy stays in bin\<id> looking like the newest: on 2026-12-12 a machine whose app was running codex
+ * 0.177 from its package was started on the 0.167 copied out on 2026-11-10, which didn't know the model its
+ * config had moved to.
+ *
+ * Only an elevated administrator can list %ProgramFiles%\WindowsApps, and the package's folder is named for a version
+ * that changes with every update. What any account can read is the folder Windows keeps per package under
+ * %LOCALAPPDATA%\Microsoft\WindowsApps: a link for each command the package declares, each naming a program inside it,
+ * wherever the package is installed.
+ */
+function inThePackage(local: string) {
+  const aliases = path.join(local, "Microsoft", "WindowsApps");
+  const programs = new Set<string>();
+  for (const family of folders(aliases)) {
+    if (!family.startsWith("OpenAI.Codex_")) continue;
+    let links: string[] = [];
+    try {
+      links = readdirSync(path.join(aliases, family));
+    } catch {
+      // Windows is rewriting the package's links: an update is under way.
+    }
+    for (const link of links) {
+      try {
+        let folder = readlinkSync(path.join(aliases, family, link));
+        while (!path.basename(folder).startsWith("OpenAI.Codex_") && path.dirname(folder) !== folder)
+          folder = path.dirname(folder);
+        // A link that leads anywhere else climbs to the drive and names nothing.
+        if (path.basename(folder)) programs.add(path.join(folder, "app", "resources", "codex.exe"));
+      } catch {
+        // Not a link, or one switched off in Settings.
+      }
+    }
+  }
+  return [...programs];
 }
 
 /**

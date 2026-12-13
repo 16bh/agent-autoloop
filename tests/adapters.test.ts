@@ -20,13 +20,15 @@
 // missing for a moment, as while an update reinstalls it, stays missing until the worker restarts, and keeps handing out
 // a path it found after an update deleted that program. The Codex the desktop app installs is missed once an update
 // leaves PATH naming the folder it deleted, and a lookup that runs while that update empties the folder throws the
-// lookup out instead of skipping the folder. A program a terminal finds only because ~/.zshrc or ~/.bashrc puts its
-// folder on PATH is missing for a worker launchd or systemd started.
+// lookup out instead of skipping the folder. An app that runs codex from inside its Microsoft Store package stops
+// copying it out, so the last copy it left behind is started as the newest: a codex a month old that doesn't know the
+// model the machine's config names. A program a terminal finds only because ~/.zshrc or ~/.bashrc puts its folder on
+// PATH is missing for a worker launchd or systemd started.
 // Claude at its usage limit doesn't say when it resets, so the hub keeps handing it rounds that fail within seconds.
 // Codex at its usage limit says when it resets only in words, so the hub retries it for days and then gives the work up.
 import assert from "node:assert/strict";
-import { mkdirSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { setup } from "./helpers.ts";
 import { readMessage, resultFrom } from "../worker/contract.ts";
@@ -522,6 +524,48 @@ test("a program the app moved is found where it keeps it now, newest first", () 
       [join(today, "codex.exe"), join(yesterday, "codex.exe")],
       "the newest folder the app kept a codex.exe in comes first",
     );
+  } finally {
+    if (usual === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = usual;
+  }
+});
+
+test("a codex the app runs from its package comes before the copies it stopped refreshing", () => {
+  const local = setup("adapters-codex-package");
+  const copied = join(local, "OpenAI", "Codex", "bin", "5b4923dff14fbe66", "codex.exe");
+  // The package sits in a folder this account can't list, named for a version that changes with every update. Here it
+  // is a folder beside the rest only so the test can make it; nothing but the links below says where it is.
+  const resources = join(local, "elsewhere", "OpenAI.Codex_26.1209.2770.0_x64__2p2nqsd0c76g0", "app", "resources");
+  const packaged = join(resources, "codex.exe");
+  // What Windows keeps for the package under the account's own folder: one link per command the package declares, each
+  // naming a program inside it, and none of them codex.exe.
+  const aliases = join(local, "Microsoft", "WindowsApps", "OpenAI.Codex_2p2nqsd0c76g0");
+  for (const folder of [dirname(copied), resources, join(resources, "plugins", "chrome"), aliases])
+    mkdirSync(folder, { recursive: true });
+  for (const program of [copied, packaged]) writeFileSync(program, "");
+  symlinkSync(join(resources, "codex-command-runner.exe"), join(aliases, "codex-core-command-runner.exe"));
+  symlinkSync(
+    join(resources, "plugins", "chrome", "extension-host.exe"),
+    join(aliases, "codex-chrome-native-host.exe"),
+  );
+  // Not every name there is a link, and a link doesn't have to lead into the package: neither is where codex is.
+  writeFileSync(join(aliases, "desktop.ini"), "");
+  symlinkSync(join(local, "elsewhere", "other.exe"), join(aliases, "other.exe"));
+  const stamp = (file: string, time: string) => utimesSync(file, new Date(time), new Date(time));
+  stamp(copied, "2026-11-10T00:36:00Z");
+  stamp(packaged, "2026-12-11T20:01:00Z");
+  const usual = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  try {
+    assert.deepEqual(
+      inTheApp().slice(0, 2),
+      [packaged, copied],
+      "the app's own codex is newer than the last copy it left behind, and is named once",
+    );
+    // An app that still copies codex out leaves a copy no older than its own, and that copy is the one known to start
+    // from outside the package.
+    stamp(copied, "2026-12-11T20:01:00Z");
+    assert.deepEqual(inTheApp().slice(0, 2), [copied, packaged], "a copy as new as the app's own stays first");
   } finally {
     if (usual === undefined) delete process.env.LOCALAPPDATA;
     else process.env.LOCALAPPDATA = usual;
