@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { commandLine } from "../host/command.ts";
 
 const program = join(import.meta.dirname, "..", "bin", "agent-autoloop.ts");
 const dir = mkdtempSync(join(tmpdir(), "agent-autoloop-init-command-"));
@@ -40,13 +41,21 @@ test("a quoted path with a space in it stays one word, without its quotes", () =
 test("a relative agent path keeps working when a rule starts in its own folder", () => {
   const folder = join(dir, "relative-agent");
   mkdirSync(folder);
-  const script = join(folder, "agent");
-  writeFileSync(script, `#!${process.execPath}\nconsole.log(process.argv.at(-1));\n`, { mode: 0o755 });
-  const ran = init("./agent '{prompt}'", {}, folder);
+  const entry = join(folder, "agent.mjs");
+  writeFileSync(entry, "console.log(process.argv.at(-1));\n");
+  const script = join(folder, process.platform === "win32" ? "agent.cmd" : "agent");
+  writeFileSync(
+    script,
+    process.platform === "win32"
+      ? `@"${process.execPath}" "%~dp0\\agent.mjs" %*\n`
+      : `#!${process.execPath}\nimport "./agent.mjs";\n`,
+    { mode: 0o755 },
+  );
+  const ran = init(`./${process.platform === "win32" ? "agent.cmd" : "agent"} '{prompt}'`, {}, folder);
   assert.equal(ran.code, 0, ran.stderr);
   const rules = JSON.parse(readFileSync(join(ran.home, "rules.json"), "utf8"));
   assert.equal(realpathSync(rules.agents.agent.command[0]), realpathSync(script));
-  const [agent, ...args] = rules.agents.agent.command;
+  const [agent, args] = commandLine(rules.agents.agent.command);
   const firstRun = spawnSync(agent, args, { cwd: join(ran.home, "try"), encoding: "utf8" });
   assert.equal(firstRun.status, 0, firstRun.error?.message ?? firstRun.stderr);
 });
