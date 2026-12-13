@@ -2,7 +2,7 @@
 // speak the same protocol to each other here as they would across the world. A stop leaves agents running: they're
 // detached, and the worker finds them again when it's back.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadChannel } from "./channels.ts";
 import { cantListen, parseListen, readConfig, type ChannelConfig } from "./config.ts";
@@ -60,22 +60,27 @@ function lock() {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       try {
         const reclaimer = readFileSync(reclaim, "utf8");
+        // A claim is held for one look at a process. One older than a minute was left by a crash, and its number may be
+        // someone else's by now, after a restart: waiting on it would keep this from ever starting.
+        let left = Math.abs(Date.now() - statSync(reclaim).mtimeMs) > 60_000;
         try {
           process.kill(Number(reclaimer), 0);
         } catch (signalError) {
-          if ((signalError as NodeJS.ErrnoException).code === "ESRCH") release(reclaim, reclaimer);
+          if ((signalError as NodeJS.ErrnoException).code === "ESRCH") left = true;
         }
+        if (left) release(reclaim, reclaimer);
       } catch {}
       Atomics.wait(pause, 0, 0, 10);
       continue;
     }
     try {
-      if (readFileSync(file, "utf8") !== stale) continue;
       const recovered = runningUp();
       if (recovered !== null) {
         if (recovered === process.pid) return unlock;
         throw new Error(`已经在跑了（进程 ${recovered}）`);
       }
+      // Checked last, right before removing it: a claim taken over above may have let another start in the meantime.
+      if (readFileSync(file, "utf8") !== stale) continue;
       unlinkSync(file);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;

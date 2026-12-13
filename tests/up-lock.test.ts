@@ -3,7 +3,8 @@
 // starts beside one that really is running.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,4 +154,39 @@ syncBuiltinESMExports();
     rejected.every((stderr) => /已经在跑了/.test(stderr)),
     rejected.join("\n"),
   );
+});
+
+test("a claim on a stale up.pid left by a crash, its number now another process's, doesn't keep it from starting", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "agent-autoloop-up-reclaim-"));
+  writeFileSync(
+    join(home, "config.json"),
+    `${JSON.stringify({ url: "http://127.0.0.1:1", worker: { name: "test", key: "unused" } })}\n`,
+  );
+  // A process that died while taking over up.pid: its claim stays, and its number is now one that's alive (pid 1).
+  const stale = "4194300";
+  writeFileSync(join(home, "up.pid"), stale);
+  const claim = join(home, `up.pid.reclaim-${createHash("sha256").update(stale).digest("hex")}`);
+  writeFileSync(claim, "1");
+  const then = new Date(Date.now() - 120_000);
+  utimesSync(claim, then, then);
+
+  const env: NodeJS.ProcessEnv = { ...process.env, AGENT_AUTOLOOP_HOME: home };
+  delete env.AGENT_AUTOLOOP_RUN;
+  delete env.AGENT_AUTOLOOP_CONTEXT;
+  const up = spawn(process.execPath, [...program, "up"], { env, stdio: "ignore" });
+  const ended = new Promise((resolve) => up.once("exit", resolve));
+  t.after(async () => {
+    up.kill("SIGKILL");
+    await ended;
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  let held = "";
+  for (let tries = 0; tries < 100 && held !== String(up.pid) && up.exitCode === null; tries++) {
+    await wait(100);
+    try {
+      held = readFileSync(join(home, "up.pid"), "utf8");
+    } catch {}
+  }
+  assert.equal(held, String(up.pid), "it took over up.pid");
 });
