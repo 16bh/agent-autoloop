@@ -115,6 +115,12 @@ export const shellWord = (word: string, windows = process.platform === "win32") 
 export const replayCommand = (rule: string, since: string, windows = process.platform === "win32") =>
   `agent-autoloop replay ${shellWord(rule, windows)} --since ${shellWord(since, windows)}`;
 
+/** The command that restarts a recorded hop-blocked event as a new external chain. */
+export const emitCommand = (event: { type: string; subject?: string }, windows = process.platform === "win32") =>
+  `agent-autoloop emit ${shellWord(event.type, windows)}${
+    event.subject ? ` --subject ${shellWord(event.subject, windows)}` : ""
+  }`;
+
 /** One event a pause skipped, in a line no wider than `room`: when it came, from where, what and about what. */
 export function skippedLine(event: any, room: number, when: (iso: string) => string, from = (id: string) => id) {
   const head = `${when(event.receivedAt)}  `;
@@ -320,6 +326,18 @@ export function render(state: any, { color, columns }: { color: boolean; columns
     const head = `  ${pad(line.name, ruleRoom)}  ${pad(line.every, everyRoom)}  下次 ${when(line.next)}`;
     const [where] = line.where ? wrap(`（在别处：${line.where}）`, room - width(head), 1) : [""];
     say(`  ${pad(line.name, ruleRoom)}  ${pad(line.every, everyRoom)}  ${dim("下次")} ${when(line.next)}${dim(where)}`);
+  }
+
+  const blocked = (state.blocked ?? []).slice(0, 5);
+  if (blocked.length) section(heading(`超过 ${blocked[0].blockedLimit} 层没有派发的事件`));
+  for (const event of blocked) {
+    const origin = event.originRun
+      ? `（第 ${event.originRun} 轮发出，第 ${event.hops} 层）`
+      : `（第 ${event.hops} 层）`;
+    const words = `${sourceName(event.source)} ${event.type} ${event.subject}${origin}`;
+    for (const line of wrap(`${words}${event.summary ? `：${event.summary}` : ""}`, room - 2, 2))
+      say(`  ${yellow(line)}`);
+    for (const line of wrap(`续上：${emitCommand(event)}`, room - 6, 2)) say(dim(`      ${line}`));
   }
 
   const unrouted = state.unrouted.slice(0, 5);
