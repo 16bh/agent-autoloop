@@ -1,5 +1,6 @@
 // Failure modes: why dumps rules or JSON by default; related runs/events leak into the timeline; a question loses its
-// answer or continuation; receipt actions disappear; retry uses the wrong rules version; --json changes the raw facts;
+// answer (however it was given — one of the offered options, or a sentence typed instead) or its continuation; receipt
+// actions disappear; retry uses the wrong rules version; --json changes the raw facts;
 // local time is replaced by UTC or a year, columns drift; a provisional session link is presented after the agent has supplied its real session; a look-again that came due and ran is shown as cancelled; a stop nobody saw finish is shown as stopped, or a run stopped while waiting shows its last failure as why it ended.
 import assert from "node:assert/strict";
 import { rows } from "../kernel/evolve.ts";
@@ -76,6 +77,9 @@ test("why prints the real event, rules version, worker, session, receipt, answer
   hub.answer(card.id, { choice: 1, by: "本人" }, start + 5000);
   const continued = hub.claimNext("mac-mini", "second", start + 6000)!;
   const output = await cli("why", String(job.run));
+  // Finish the round this answer wakes before asserting: an assertion that throws first would strand it, and the rule's
+  // parallel limit would then hold up every test after this one.
+  hub.finish(continued.run, continued.token, { outcome: "done", summary: "已安排自提" }, start + 7000);
   for (const words of [
     "11-03 08:00:01",
     "shop",
@@ -88,7 +92,7 @@ test("why prints the real event, rules version, worker, session, receipt, answer
     "https://example.com/sessions/example",
     "等你选择发货方式",
     "怎么发货？",
-    "自提",
+    "本人回答「怎么发货？」：自提",
     "本人",
     "订单已核对",
     "核对库存",
@@ -101,7 +105,6 @@ test("why prints the real event, rules version, worker, session, receipt, answer
   assert.ok(!output.trim().startsWith("["));
   assert.ok(!output.includes("https://example.com/sessions/pending"));
   assert.deepEqual(JSON.parse(await cli("why", String(job.run), "--json")), hub.why(job.run));
-  hub.finish(continued.run, continued.token, { outcome: "done", summary: "已安排自提" }, start + 7000);
 });
 test("why retains failed attempts and uses each attempt's rules version without printing the rules", async () => {
   hub.ingest("shop", { id: "retry", type: "order.created", subject: "retry" }, start + 10000);
@@ -154,4 +157,27 @@ test("why says a run stopped while waiting to try again was stopped, not why it 
   hub.cancel(job.run, at + 3000);
   const output = await cli("why", String(job.run));
   assert.ok(output.includes("结束：已停止"), output);
+});
+test("why shows an answer typed as its own sentence, not the option index it left empty", async () => {
+  const at = Date.parse("2026-11-08T00:00:00Z");
+  hub.ingest("shop", { id: "order-55", type: "order.created", subject: "order-55" }, at);
+  const job = hub.claimNext("mac-mini", "typed-1", at + 1000)!;
+  hub.finish(
+    job.run,
+    job.token,
+    {
+      outcome: "done",
+      ask: [{ title: "怎么处理？", text: "选一个，或者自己写一句。", options: ["直接删", "先备份"], key: "how" }],
+    },
+    at + 2000,
+  );
+  const card = rows(hub.getView(), "cards").find((c) => c.run_id === job.run && c.kind === "ask")!;
+  hub.answer(card.id, { text: "先备份再删", by: "本人" }, at + 3000);
+  const output = await cli("why", String(job.run));
+  // Finish the round this answer wakes before asserting: an assertion that throws first would strand it, and the rule's
+  // parallel limit would then hold up every test after this one.
+  const woken = hub.claimNext("mac-mini", "typed-2", at + 4000)!;
+  hub.finish(woken.run, woken.token, { outcome: "done", summary: "已处理" }, at + 5000);
+  assert.ok(output.includes("本人回答「怎么处理？」：先备份再删"), output);
+  assert.ok(!output.includes("undefined"), output);
 });
