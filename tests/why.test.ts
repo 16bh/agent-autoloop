@@ -1,7 +1,7 @@
 // Failure modes: why dumps rules or JSON by default; related runs/events leak into the timeline; a question loses its
 // answer (however it was given — one of the offered options, or a sentence typed instead) or its continuation; receipt
 // actions disappear; retry uses the wrong rules version; --json changes the raw facts;
-// local time is replaced by UTC or a year, columns drift; a provisional session link is presented after the agent has supplied its real session; a look-again that came due and ran is shown as cancelled; a stop nobody saw finish is shown as stopped, or a run stopped while waiting shows its last failure as why it ended.
+// local time is replaced by UTC or a year, columns drift; a provisional session link is presented after the agent has supplied its real session; a look-again that came due and ran is shown as cancelled; a stop nobody saw finish is shown as stopped; a run stopped while waiting shows its last failure as why it ended; a receipt the hub refused part of is told as if all of it took effect.
 import assert from "node:assert/strict";
 import { rows } from "../kernel/evolve.ts";
 import { execFile } from "node:child_process";
@@ -69,7 +69,11 @@ test("why prints the real event, rules version, worker, session, receipt, answer
       ask: [{ title: "怎么发货？", text: "两种方式都能送达。", options: ["快递", "自提"], key: "shipping" }],
       notice: [{ title: "订单已核对", text: "库存充足" }],
       later: [{ key: "stock", at: "2026-11-04T00:00:00Z", about: "核对库存" }],
-      events: [{ id: "checked-42", type: "order.done", subject: "order-42" }],
+      events: [
+        { id: "checked-42", type: "order.done", subject: "order-42" },
+        // The rule never says it may send this type, so the hub records nothing and reports it as rejected.
+        { id: "refunded-42", type: "order.refunded" },
+      ],
     },
     start + 4000,
   );
@@ -97,6 +101,7 @@ test("why prints the real event, rules version, worker, session, receipt, answer
     "订单已核对",
     "核对库存",
     "order.done",
+    "未执行：规则「处理订单」没有写可以发 order.refunded",
     `回答后继续：第 ${continued.run} 轮`,
   ])
     assert.ok(output.includes(words), words + "\n" + output);
