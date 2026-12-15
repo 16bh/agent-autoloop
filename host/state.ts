@@ -51,7 +51,7 @@ const SPENDING = `SELECT COUNT(*) AS rounds,
   COALESCE(SUM(json_extract(usage, '$.cost')), 0) AS cost,
   COUNT(*) - COUNT(COALESCE(json_extract(usage, '$.input'), json_extract(usage, '$.output'))) AS missingTokens,
   COUNT(*) - COUNT(json_extract(usage, '$.cost')) AS missingCost
-  FROM runs WHERE finished_at >= ? AND (claimed_at IS NOT NULL OR usage IS NOT NULL)`;
+  FROM runs WHERE finished_at >= ? AND (claimed_at IS NOT NULL OR usage IS NOT NULL OR attempts > 0)`;
 
 const COUNTS = `
   SELECT rule, agent, state, COUNT(*) AS count,

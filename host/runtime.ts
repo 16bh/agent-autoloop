@@ -69,9 +69,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS projection_delivery_latest
     ON projections(collection, json_extract(data,'$.channel'), json_extract(data,'$.card_id'))
     WHERE collection='deliveries';
-  CREATE INDEX IF NOT EXISTS projection_run_spending
+  DROP INDEX IF EXISTS projection_run_spending;
+  CREATE INDEX IF NOT EXISTS projection_run_spending_attempts
     ON projections(collection, json_extract(data,'$.finished_at'), json_extract(data,'$.claimed_at'),
-      json_extract(data,'$.usage'))
+      json_extract(data,'$.usage'), json_extract(data,'$.attempts'))
     WHERE collection='runs';
 `);
 
