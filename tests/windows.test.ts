@@ -4,8 +4,8 @@
 // powershell.exe an Agent left in the turn's folder runs, outside its sandbox, in place of the system's; the npm.cmd and
 // npx.cmd that npm 10 and later write, which name their script through a variable, can't be run at all; a command line
 // longer than Windows starts fails with only "spawn ENAMETOOLONG", which doesn't say what is too long or what to do;
-// a running turn launches PowerShell just to check a child process the worker still holds; a desktop notice shown from a
-// process with no console puts a console window on the desktop; `add` refuses a local repository given as a Windows path,
+// checking a running turn repeatedly launches PowerShell, or stopping a recovered turn signals a reused PID; a desktop
+// notice shown from a process with no console puts a console window on the desktop; `add` refuses a Windows path,
 // taking the whole backslashed path for the plugin's name.
 import assert from "node:assert/strict";
 import { createHook } from "node:async_hooks";
@@ -154,6 +154,108 @@ setTimeout(() => {}, 30_000);`,
   }
   assert.equal(results.get(run).outcome, "cancelled");
 });
+
+function saveRecoveredTurn(run: number) {
+  const spec = job(run, [process.execPath, "-e", ""]);
+  const dir = join(process.env.AGENT_AUTOLOOP_HOME!, "worker", "runs", `${run}-1`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "entry.json"),
+    JSON.stringify({
+      run,
+      token: spec.token,
+      attempt: spec.attempt,
+      session: spec.session,
+      job: spec,
+      dir,
+      turn: 1,
+      pid: process.pid,
+      launchedAt: 100_000,
+    }),
+  );
+  return `node run.ts --supervise command.json agent-autoloop-run:${run}:1:1`;
+}
+
+test("Windows reports a recovered PID gone without querying its command line", { skip: !windows }, async (t) => {
+  const run = 41;
+  saveRecoveredTurn(run);
+  const probe = t.mock.method(process, "kill", () => {
+    throw Object.assign(new Error("process is gone"), { code: "ESRCH" });
+  });
+  const inspectProcess = t.mock.fn(async () => "");
+  const resumed = createWorker({ name: "windows", hub, now: () => 100_000, inspectProcess });
+  await resumed.tick();
+  assert.deepEqual(
+    probe.mock.calls.map(({ arguments: args }) => args),
+    [[process.pid, 0]],
+  );
+  assert.equal(inspectProcess.mock.callCount(), 0);
+  assert.ok(results.has(run));
+});
+
+test("Windows rechecks a recovered PID's identity after 30 seconds", { skip: !windows }, async (t) => {
+  const run = 42;
+  const command = saveRecoveredTurn(run);
+  t.mock.method(process, "kill", () => {
+    throw Object.assign(new Error("access denied"), { code: "EPERM" });
+  });
+  let moment = 100_000;
+  let currentCommand = command;
+  const inspectProcess = t.mock.fn(async () => currentCommand);
+  const resumed = createWorker({ name: "windows", hub, now: () => moment, inspectProcess });
+  await resumed.tick();
+  assert.equal(inspectProcess.mock.callCount(), 1);
+  moment += 29_999;
+  currentCommand = command + "0"; // The marker of a different turn starts with the same text.
+  await resumed.tick();
+  assert.equal(inspectProcess.mock.callCount(), 1);
+  assert.ok(!results.has(run));
+  moment++;
+  await resumed.tick();
+  assert.equal(inspectProcess.mock.callCount(), 2);
+  assert.ok(results.has(run));
+});
+
+for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+  test(`Windows revalidates a recovered PID before ${signal}`, { skip: !windows }, async (t) => {
+    const run = signal === "SIGTERM" ? 43 : 44;
+    const command = saveRecoveredTurn(run);
+    const kill = t.mock.method(process, "kill", () => true);
+    let moment = 100_000;
+    let currentCommand = command;
+    const inspectProcess = t.mock.fn(async () => currentCommand);
+    const resumed = createWorker({ name: "windows", hub, now: () => moment, inspectProcess });
+    const signals = () => kill.mock.calls.map(({ arguments: [, name] }) => name).filter((name) => name !== 0);
+    await resumed.tick();
+    assert.equal(inspectProcess.mock.callCount(), 1);
+    cancel = [run];
+    try {
+      if (signal === "SIGTERM") currentCommand = "node unrelated.js";
+      await resumed.tick();
+      assert.equal(inspectProcess.mock.callCount(), 2);
+      assert.deepEqual(signals(), signal === "SIGTERM" ? [] : ["SIGTERM"]);
+    } finally {
+      cancel = [];
+    }
+    if (signal === "SIGKILL") {
+      moment += 1;
+      await resumed.tick();
+      assert.equal(inspectProcess.mock.callCount(), 2, "still within the stop grace period");
+      moment += 10_000;
+      await resumed.tick();
+      assert.equal(inspectProcess.mock.callCount(), 3);
+      assert.deepEqual(signals(), ["SIGTERM", "SIGKILL"]);
+      currentCommand = "node unrelated.js";
+      await resumed.tick();
+      assert.equal(inspectProcess.mock.callCount(), 4);
+      assert.deepEqual(signals(), ["SIGTERM", "SIGKILL"]);
+      assert.equal(results.get(run).outcome, "cancelled");
+    } else {
+      await resumed.tick();
+      assert.equal(results.get(run).outcome, "cancelled");
+    }
+  });
+}
 
 test("an npm command shim preserves a multiline prompt on Windows", { skip: !windows }, async () => {
   const agent = join(scratch, "npm-agent.cjs");
