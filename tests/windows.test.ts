@@ -10,7 +10,19 @@
 import assert from "node:assert/strict";
 import { createHook } from "node:async_hooks";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -56,6 +68,143 @@ async function until(done: () => boolean, tick: () => Promise<unknown> = async (
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.ok(done(), "Windows process did not reach the expected state");
+}
+
+function supervisorArgs(command: string) {
+  return [
+    "--disable-warning=ExperimentalWarning",
+    join(import.meta.dirname, "../worker/run.ts"),
+    "--supervise",
+    command,
+    "agent-autoloop-run:test",
+  ];
+}
+
+function runSupervisor(folder: string, command: string, env: NodeJS.ProcessEnv) {
+  const out = join(folder, "stdout.log");
+  const err = join(folder, "stderr.log");
+  const stdout = openSync(out, "w");
+  const stderr = openSync(err, "w");
+  try {
+    const result = spawnSync(process.execPath, supervisorArgs(command), {
+      env,
+      stdio: ["ignore", stdout, stderr],
+      timeout: 30_000,
+      windowsHide: true,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, readFileSync(err, "utf8"));
+    return { stdout: readFileSync(out, "utf8").trim(), stderr: readFileSync(err, "utf8").trim() };
+  } finally {
+    closeSync(stdout);
+    closeSync(stderr);
+  }
+}
+
+test(
+  "Windows reuses a compiled job helper and closes the whole process tree when its supervisor is killed",
+  { skip: !windows },
+  async () => {
+    const folder = mkdtempSync(join(scratch, "cached job-"));
+    const local = join(folder, "local");
+    const cache = join(local, "agent-autoloop");
+    const env = {
+      ...process.env,
+      LOCALAPPDATA: local,
+      AGENT_AUTOLOOP_CSC: undefined,
+      AGENT_AUTOLOOP_NODE: process.execPath,
+    };
+    const command = join(folder, "命令 ' & %.json");
+    const exit = join(folder, "turn.exit");
+    writeFileSync(
+      command,
+      JSON.stringify({
+        argv: [process.execPath, "-e", 'console.log("out"); console.error("err"); process.exitCode = 7;'],
+        cwd: folder,
+        exit,
+      }),
+    );
+    assert.deepEqual(runSupervisor(folder, command, env), { stdout: "out", stderr: "err" });
+    assert.equal(readFileSync(exit, "utf8"), "7");
+    const executables = readdirSync(cache);
+    assert.equal(executables.length, 1);
+    const [executable] = executables;
+    assert.match(executable, /^turn-job-[a-f0-9]{64}\.exe$/u);
+
+    const pids = join(folder, "tree.json");
+    const agent = join(folder, "agent.mjs");
+    writeFileSync(
+      agent,
+      `
+import { spawn } from 'node:child_process';
+import { renameSync, writeFileSync } from 'node:fs';
+const pids = ${JSON.stringify(pids)};
+const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+writeFileSync(pids + '.tmp', JSON.stringify([process.ppid, process.pid, child.pid]));
+renameSync(pids + '.tmp', pids);
+setTimeout(() => {}, 30000);`,
+    );
+    writeFileSync(command, JSON.stringify({ argv: [process.execPath, agent], cwd: folder, exit }));
+    const supervisor = spawn(process.execPath, supervisorArgs(command), {
+      env: { ...env, AGENT_AUTOLOOP_CSC: join(folder, "missing-csc.exe") },
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    const stopped = once(supervisor, "exit");
+    try {
+      await until(() => existsSync(pids) || supervisor.exitCode !== null);
+      const tree: number[] = JSON.parse(readFileSync(pids, "utf8"));
+      assert.equal(tree.length, 3);
+      const helper = powershell(
+        `Get-Process -Name ${psQuote(executable.slice(0, -4))} | ` +
+          `Where-Object Path -eq ${psQuote(join(cache, executable))} | Select-Object -ExpandProperty Id`,
+      );
+      assert.match(helper, /^\d+$/u);
+      const members = [Number(helper), ...tree];
+      for (const pid of members) process.kill(pid, 0);
+
+      assert.ok(supervisor.kill("SIGKILL"));
+      await stopped;
+      await until(() =>
+        members.every((pid) => {
+          try {
+            process.kill(pid, 0);
+            return false;
+          } catch (error) {
+            assert.equal((error as NodeJS.ErrnoException).code, "ESRCH");
+            return true;
+          }
+        }),
+      );
+      assert.deepEqual(readdirSync(cache), executables);
+    } finally {
+      supervisor.kill("SIGKILL");
+      await stopped;
+    }
+  },
+);
+
+for (const [reason, compiler] of [
+  ["is missing", "missing-csc.exe"],
+  ["fails to compile", process.execPath],
+]) {
+  test(`Windows falls back to PowerShell when csc ${reason}`, { skip: !windows }, () => {
+    const folder = mkdtempSync(join(scratch, "fallback-"));
+    const command = join(folder, "fallback.json");
+    const exit = join(folder, "fallback.exit");
+    writeFileSync(command, JSON.stringify({ argv: [process.execPath, "-p", "'fallback'"], cwd: folder, exit }));
+    const result = runSupervisor(folder, command, {
+      ...process.env,
+      LOCALAPPDATA: folder,
+      AGENT_AUTOLOOP_CSC: compiler === process.execPath ? compiler : join(folder, compiler),
+      AGENT_AUTOLOOP_NODE: process.execPath,
+    });
+    assert.deepEqual(result, { stdout: "fallback", stderr: "" });
+    assert.equal(readFileSync(exit, "utf8"), "0");
+    const cache = join(folder, "agent-autoloop");
+    if (existsSync(cache)) assert.deepEqual(readdirSync(cache), []);
+  });
 }
 
 test(
