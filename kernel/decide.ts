@@ -956,7 +956,7 @@ const HANDLERS: Record<string, (draft: Draft, ...args: any[]) => unknown> = {
   started(draft, id, token, given) {
     const { session, link } = given ?? {};
     for (const [field, value] of Object.entries({ session, link })) {
-      if (value !== undefined && (typeof value !== "string" || value.length > 500)) {
+      if (value !== undefined && (typeof value !== "string" || [...value].length > 500)) {
         throw new InputError(`${field} 要是 500 字以内的文字`);
       }
     }
