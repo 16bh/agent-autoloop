@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { colorFor, emitCommand, render, replayCommand, runRows, width } from "../cli/status.ts";
+import { colorFor, render, replayCommand, runRows, width } from "../cli/status.ts";
 
 const now = "2026-11-07T02:00:00.000Z"; // 10:00 in Asia/Shanghai
 const run = (id: number, state: string, rule: string, more: object = {}) => ({
@@ -137,34 +137,15 @@ test("what waits for the owner comes first, then what's going on, then what only
   assert.doesNotMatch(text, /\]\(/, "a link shows as its words and its address, not markdown");
 });
 
-test("a hop-blocked event is separate from unrouted work and shows how to continue it", () => {
-  const blockedOf = (source: string) => {
-    const text = render(state, { color: false, columns: 100, source });
-    return text.slice(text.indexOf("超过 8 层没有派发的事件"), text.indexOf("没有规则接的事件"));
-  };
-  const section = blockedOf("local");
+test("a hop-blocked event is separate from unrouted work and says how to continue it", () => {
+  const text = render(state, { color: false, columns: 100 });
+  const section = text.slice(text.indexOf("超过 8 层没有派发的事件"), text.indexOf("没有规则接的事件"));
   assert.match(section, /第 115 轮发出/);
   assert.match(section, /task\.review #next/);
-  // Rules take an event by its source: sent as this machine's own source, it would reach none of the rules meant for it.
-  assert.match(section, /^ +续上：agent-autoloop emit task\.review --subject '#next' --key <app 来源的密钥>$/m);
-  assert.match(section, /^ +没有 app 来源的密钥，就先运行 agent-autoloop key new source app$/m);
-  const own = blockedOf("app");
-  assert.match(own, /^ +续上：agent-autoloop emit task\.review --subject '#next'$/m);
-  assert.doesNotMatch(own, /--key|key new/);
-  // However long, the command is shown whole rather than cut.
-  const subject = "long-subject-".repeat(20);
-  const long = render({ ...state, blocked: [{ ...state.blocked[0], subject }] }, { color: false, columns: 60 });
-  const command = long.slice(long.indexOf("续上："), long.indexOf("没有 app 来源的密钥"));
-  assert.doesNotMatch(command, /…/);
-  const bare = (text: string) => text.replace(/\s+/g, "");
-  assert.equal(
-    bare(command),
-    bare(`续上：agent-autoloop emit task.review --subject ${subject} --key <app 来源的密钥>`),
-  );
-  assert.equal(
-    emitCommand({ source: "app", type: "task.review", subject: "#next" }, "app", false),
-    "agent-autoloop emit task.review --subject '#next'",
-  );
+  assert.match(section, /^ +要续上，由「应用」来源从 0 层重新发出它；发出它的那一轮：agent-autoloop why 115$/m);
+  // A rule takes an event by its source, whose key only that source holds: no command here would reach the rules meant
+  // for it, and `key new` would replace that source's key.
+  assert.doesNotMatch(section, /agent-autoloop (emit|key)/);
 });
 
 test("a stopped run says how many of its events will never be dispatched again, and how to start them over", () => {

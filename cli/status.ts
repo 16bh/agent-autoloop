@@ -115,19 +115,6 @@ export const shellWord = (word: string, windows = process.platform === "win32") 
 export const replayCommand = (rule: string, since: string, windows = process.platform === "win32") =>
   `agent-autoloop replay ${shellWord(rule, windows)} --since ${shellWord(since, windows)}`;
 
-/**
- * The command that restarts a recorded hop-blocked event as a new external chain. Rules take an event by its source, and
- * `emit` sends as this machine's source unless given another source's key: an event from elsewhere needs that key.
- */
-export const emitCommand = (
-  event: { source?: string; type: string; subject?: string },
-  own?: string,
-  windows = process.platform === "win32",
-) =>
-  `agent-autoloop emit ${shellWord(event.type, windows)}${
-    event.subject ? ` --subject ${shellWord(event.subject, windows)}` : ""
-  }${event.source && event.source !== own ? ` --key <${event.source} 来源的密钥>` : ""}`;
-
 /** One event a pause skipped, in a line no wider than `room`: when it came, from where, what and about what. */
 export function skippedLine(event: any, room: number, when: (iso: string) => string, from = (id: string) => id) {
   const head = `${when(event.receivedAt)}  `;
@@ -185,8 +172,7 @@ export function runRows(state: any, runs: any[], { color, columns }: { color: bo
   return out;
 }
 
-/** `source` is this machine's own source, the one `emit` sends as without a key. */
-export function render(state: any, { color, columns, source }: { color: boolean; columns?: number; source?: string }) {
+export function render(state: any, { color, columns }: { color: boolean; columns?: number }) {
   const room = Math.min(columns || 100, 120);
   const { bold, dim, underline, red, green, yellow, magenta, cyan, heading } = stylesFor(color);
   const { when, lasted } = clockFor(state);
@@ -345,11 +331,11 @@ export function render(state: any, { color, columns, source }: { color: boolean;
     const words = `${sourceName(event.source)} ${event.type} ${event.subject}${origin}`;
     for (const line of wrap(`${words}${event.summary ? `：${event.summary}` : ""}`, room - 2, 2))
       say(`  ${yellow(line)}`);
-    // A command cut short would do something else, so it is never cut.
-    const how = [`续上：${emitCommand(event, source)}`];
-    if (event.source && event.source !== source)
-      how.push(`没有 ${event.source} 来源的密钥，就先运行 agent-autoloop key new source ${shellWord(event.source)}`);
-    for (const line of how.flatMap((words) => wrap(words, room - 6))) say(dim(`      ${line}`));
+    // No ready command: a rule takes an event by its source, whose key only that source holds, and a command line can't
+    // carry the event's detail. The owner sends it again from there, or looks at the round that sent it.
+    const from = event.originRun ? `；发出它的那一轮：agent-autoloop why ${event.originRun}` : "";
+    for (const line of wrap(`要续上，由「${sourceName(event.source)}」来源从 0 层重新发出它${from}`, room - 6))
+      say(dim(`      ${line}`));
   }
 
   const unrouted = state.unrouted.slice(0, 5);

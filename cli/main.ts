@@ -551,11 +551,9 @@ async function tryIt() {
 }
 
 async function status(named: Flags) {
-  const config = readConfig();
-  const state = await ownerClient(config).state();
+  const state = await ownerClient().state();
   if (named.json !== undefined) return console.log(JSON.stringify(state, null, 2));
-  const color = colorFor(process.stdout, process.env);
-  console.log(render(state, { color, columns: process.stdout.columns, source: config.source?.name }));
+  console.log(render(state, { color: colorFor(process.stdout, process.env), columns: process.stdout.columns }));
 }
 
 async function runs(args: string[]) {
