@@ -138,13 +138,31 @@ test("what waits for the owner comes first, then what's going on, then what only
 });
 
 test("a hop-blocked event is separate from unrouted work and shows how to continue it", () => {
-  const text = render(state, { color: false, columns: 100 });
-  const section = text.slice(text.indexOf("超过 8 层没有派发的事件"), text.indexOf("没有规则接的事件"));
+  const blockedOf = (source: string) => {
+    const text = render(state, { color: false, columns: 100, source });
+    return text.slice(text.indexOf("超过 8 层没有派发的事件"), text.indexOf("没有规则接的事件"));
+  };
+  const section = blockedOf("local");
   assert.match(section, /第 115 轮发出/);
   assert.match(section, /task\.review #next/);
-  assert.match(section, /agent-autoloop emit task\.review --subject '#next'/);
+  // Rules take an event by its source: sent as this machine's own source, it would reach none of the rules meant for it.
+  assert.match(section, /^ +续上：agent-autoloop emit task\.review --subject '#next' --key <app 来源的密钥>$/m);
+  assert.match(section, /^ +没有 app 来源的密钥，就先运行 agent-autoloop key new source app$/m);
+  const own = blockedOf("app");
+  assert.match(own, /^ +续上：agent-autoloop emit task\.review --subject '#next'$/m);
+  assert.doesNotMatch(own, /--key|key new/);
+  // However long, the command is shown whole rather than cut.
+  const subject = "long-subject-".repeat(20);
+  const long = render({ ...state, blocked: [{ ...state.blocked[0], subject }] }, { color: false, columns: 60 });
+  const command = long.slice(long.indexOf("续上："), long.indexOf("没有 app 来源的密钥"));
+  assert.doesNotMatch(command, /…/);
+  const bare = (text: string) => text.replace(/\s+/g, "");
   assert.equal(
-    emitCommand({ type: "task.review", subject: "#next" }, false),
+    bare(command),
+    bare(`续上：agent-autoloop emit task.review --subject ${subject} --key <app 来源的密钥>`),
+  );
+  assert.equal(
+    emitCommand({ source: "app", type: "task.review", subject: "#next" }, "app", false),
     "agent-autoloop emit task.review --subject '#next'",
   );
 });
