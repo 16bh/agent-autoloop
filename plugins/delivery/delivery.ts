@@ -464,11 +464,14 @@ export async function deliver(
                 await stopAuto();
                 continue rounds;
               }
-              const passed = exempt
-                ? `${exempt} 写的改动按策略免审`
-                : !Array.isArray(reviewed) && "docsOnly" in reviewed
-                  ? "只改内部文档，按策略免审"
-                  : "此提交审查通过";
+              const passed =
+                !Array.isArray(reviewed) && "exempt" in reviewed
+                  ? exempt
+                    ? `${exempt} 写的改动按策略免审`
+                    : "此提交按策略免审"
+                  : !Array.isArray(reviewed) && "docsOnly" in reviewed
+                    ? "只改内部文档，按策略免审"
+                    : "此提交审查通过";
               await status(io, head, config.review.status, "success", `${passed}，完整检查通过`);
               if (!merging) await io.report?.("merging", head);
               merging = true;
