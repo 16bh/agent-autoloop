@@ -42,6 +42,8 @@ curl -fsSL https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/insta
 agent-autoloop try
 ```
 
+`try` 只显示接了这次 `try.start` 事件的规则所提的试跑问题。上次的问题还没答，可以接着答。没有规则接单时，命令会提示你检查或恢复试跑规则。
+
 下面是在终端里的真实输出：
 
 ```text

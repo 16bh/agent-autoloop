@@ -44,6 +44,8 @@ agent-autoloop try
 
 > CLI output and default notification strings are still Chinese until they are translated. Sample CLI output in this README is that same text written in English.
 
+`try` only shows trial questions from rules that took this `try.start` event. An unanswered question from an earlier trial of the same rule can still be answered. If no rule takes the event, the command asks you to check or resume the trial rule.
+
 Here is the output from Codex in a non-interactive terminal, written in English:
 
 ```text
