@@ -2,6 +2,7 @@
 // is read. Only what the hub itself knows goes in the prompt: where each event came from, its type, subject and link,
 // all checked at the door. What people wrote stays in the context file, marked as data. Everything else an Agent wants
 // of the hub it writes in a receipt, so it needs no tool, no key and no connection to the hub at all.
+import { createHash } from "node:crypto";
 import { InputError } from "../kernel/errors.ts";
 import type { Job } from "../protocol/job.ts";
 import { MAX_BODY, parseResult, type Result } from "../protocol/validate.ts";
@@ -119,6 +120,20 @@ export function fit(text: string, limit: number) {
   if (text.length <= limit) return text;
   const cut = text.slice(0, limit);
   return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
+/** A name kept within the room an event leaves it, such as a repository in a subject or a type. One that fits stays as it
+ * is; a longer one is cut and ends in a hash of the whole name, so names that start alike stay apart. */
+export function shortName(name: string, room: number) {
+  if (name.length <= room) return name;
+  return `${name.slice(0, room - 9)}-${createHash("sha256").update(name).digest("hex").slice(0, 8)}`;
+}
+
+/** A repository's item as a subject, `<repo>#<number>` (the repository alone without a number), within the protocol's
+ * 100 characters: a cut never reaches the number, so different items of one repository stay different subjects. */
+export function itemSubject(repo: string, number?: number | string) {
+  const tag = number ? `#${number}` : "";
+  return `${shortName(repo, 100 - tag.length)}${tag}`;
 }
 
 /** How the run ended is on the first line; what it wants of the hub in its last receipt. */
