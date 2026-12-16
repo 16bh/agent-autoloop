@@ -8,7 +8,7 @@ export class HubError extends Error {
   }
 }
 
-export function hubClient(url: string, key: string) {
+export function hubClient(url: string, key: string, { signal }: { signal?: AbortSignal } = {}) {
   const base = url.replace(/\/$/, "");
   async function call(
     method: string,
@@ -19,7 +19,9 @@ export function hubClient(url: string, key: string) {
       method,
       headers: { authorization: `Bearer ${token}`, ...(body !== undefined && { "content-type": "application/json" }) },
       ...(body !== undefined && { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(timeout * 1000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeout * 1000)])
+        : AbortSignal.timeout(timeout * 1000),
     });
     const text = await response.text();
     let data: any;
