@@ -100,7 +100,7 @@ Claude 委托 Codex 的完整规则、Skill 和参数调用脚本见[浏览器�
 
 从 [hello-source/source.ts](../examples/plugins/hello-source/source.ts) 开始。它检查 `x-shop-signature` 中的 HMAC-SHA256，再把订单变成事件。
 
-默认导出同步函数，参数为 `{ headers, body, secret }`。先验签，再解析原文；返回事件数组，无事返回 `[]`，拒绝请求就抛异常。事件插件只翻译，不发请求。
+默认导出同步函数，参数为 `{ headers, body, secret }`。先验签，再解析原文；必须返回事件数组，无事明确返回 `[]`，拒绝请求就抛异常。不要返回 Promise、单个事件或其他值：中台会把它当作插件错误，不会用成功的空回执吞掉 Webhook。事件插件只翻译，不发请求。
 
 在 `rules.json` 登记来源：
 
