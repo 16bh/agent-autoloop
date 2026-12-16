@@ -153,6 +153,27 @@ test("a change exempt from review merges with an attestation that says so", asyn
   assert.equal(attested.state, "success");
   assert.match(attested.description, /codex.*免审/);
 });
+test("a change exempt by an empty review plan is not attested as reviewed", async () => {
+  const { io, state } = fixture();
+  io.review = async () => ({ exempt: null });
+  assert.equal((await deliver("example/app", 1, io)).merged, "merged");
+  const attested = state.statuses.find((s: any) => s.context === "my-review");
+  assert.equal(attested.state, "success");
+  assert.match(attested.description, /按策略免审/);
+  assert.doesNotMatch(attested.description, /审查通过/);
+});
+test("review-only asked for while a change exempt by an empty review plan is reviewed gets it reviewed", async () => {
+  const { io, state } = fixture();
+  const asked: boolean[] = [];
+  io.review = async (pr) => {
+    asked.push(pr.labels.some((label: any) => label.name === "deliver-review"));
+    if (asked.length === 1) state.pr.labels = [{ name: "deliver" }, { name: "deliver-review" }];
+    return asked.at(-1) ? [] : { exempt: null };
+  };
+  assert.equal((await deliver("example/app", 1, io)).reviewOnly, true);
+  assert.deepEqual(asked, [false, true]);
+  assert.equal(state.merges, 0);
+});
 test("a missing label or closed PR launches nothing; forks are refused", async () => {
   for (const change of [{ labels: [] }, { state: "closed" }]) {
     const { io, state } = fixture();
