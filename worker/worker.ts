@@ -633,10 +633,15 @@ export function createWorker({
     if (!entry.result) return;
     try {
       const answer = await hub.result(entry.run, entry.token, entry.result);
-      for (const item of answer?.rejected ?? []) log(`run ${entry.run}: not applied: ${JSON.stringify(item)}`);
+      // The hub always says what it didn't apply; a 200 without that came from something in front of it, so send again.
+      // Sending again is safe: the hub gives the same execution's same result the same answer.
+      if (!Array.isArray(answer?.rejected)) {
+        return log(`run ${entry.run}: couldn't hand in the result: the hub's answer didn't confirm it`);
+      }
+      for (const item of answer.rejected) log(`run ${entry.run}: not applied: ${JSON.stringify(item)}`);
       log(`run ${entry.run}: ${entry.result.outcome}`);
     } catch (error) {
-      if (!(error instanceof HubError) || error.status >= 500) {
+      if (!(error instanceof HubError) || error.status < 400 || error.status >= 500) {
         return log(`run ${entry.run}: couldn't hand in the result: ${error}`);
       }
       log(`run ${entry.run}: the hub refused its result (${error.status}: ${error.message}); dropped`);
