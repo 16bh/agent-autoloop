@@ -302,7 +302,8 @@ export async function deliver(
           await ensureReady(pr);
         }
         reviewed = await io.review(pr, config, base);
-        exempt = !Array.isArray(reviewed) && "exempt" in reviewed ? reviewed.exempt : null;
+        // "" when the policy lets the change through without naming whose it is: still not reviewed.
+        exempt = !Array.isArray(reviewed) && "exempt" in reviewed ? (reviewed.exempt ?? "") : null;
         const findings = Array.isArray(reviewed) ? reviewed : [];
         const current = await io.api(`pulls/${number}`);
         if (current.merged_at) {
@@ -325,7 +326,7 @@ export async function deliver(
           return { summary: "审查清单已出，待负责人核实处理", findings, head };
         }
         if (labels(current).has("deliver-review")) {
-          if (!exempt) return reviewOnly(current);
+          if (exempt === null) return reviewOnly(current);
           // Asked for after this round let the change through without a review: the next round reviews it.
           pr = current;
           continue;
@@ -362,7 +363,7 @@ export async function deliver(
           }
           if (labels(pr).has("deliver-review")) {
             await stopAuto();
-            if (!exempt && !io.verifyReview) return reviewOnly(pr);
+            if (exempt === null && !io.verifyReview) return reviewOnly(pr);
             continue rounds;
           }
           if (state === "stalled") {
@@ -443,7 +444,7 @@ export async function deliver(
                 await status(io, head, config.review.status, "failure", verified.blocked);
                 throw new DeliveryRefusal(verified.blocked, head);
               }
-              const recheckedExempt = !Array.isArray(verified) && "exempt" in verified ? verified.exempt : null;
+              const recheckedExempt = !Array.isArray(verified) && "exempt" in verified ? (verified.exempt ?? "") : null;
               if ((!Array.isArray(verified) && "changed" in verified) || recheckedExempt !== exempt) {
                 await stopAuto();
                 continue rounds;
@@ -465,7 +466,7 @@ export async function deliver(
                 continue rounds;
               }
               const passed =
-                !Array.isArray(reviewed) && "exempt" in reviewed
+                exempt !== null
                   ? exempt
                     ? `${exempt} 写的改动按策略免审`
                     : "此提交按策略免审"
