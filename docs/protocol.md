@@ -505,7 +505,7 @@ Apple M5 Pro、24 GB、Node 24.21.0，用 `node scripts/history.ts 1000 10000 10
 交付是 `plugins/delivery` 的普通 Agent 进程，内核不认识它。对外契约固定为：项目 `main` 上的 `ops/delivery.json`、四个标签（`deliver`、`deliver-attended`、`deliver-review`、`ask-owner`）、提交状态 `delivery`、审查状态（默认 `agent-review`，可由 `review.status` 或 `--review-status` 指定）、可信账号写入的来源声明 `delivery-agent/<PR 编号>`，以及 Ship 复用 Action `plugins/delivery/action.yml`（项目固定到完整 40 位 SHA）。详细规则配置、参数与示例见[配置手册](../skills/agent-autoloop/SKILL.md#交付流水线)。
 
 - **信任边界**：配置与审查要点只从 `main` 读取；审查只把裸 Git 对象导出为只读无符号链接的纯文本快照（`changes.txt`、`main/`、`changed/`），绝不检出或运行 PR 代码、测试、配置或 hooks；审查看不到内容的章鱼合并直接拦截。
-- **审查策略与账本**：审查器输出高/中/低风险清单（无通过或拒绝权），由主开发负责人逐条填写「处理：」（全部明确不改可在原提交放行；声称已修须推新提交，发现全在 `internal` 内部文档时只删文档的推送也算修复）。普通路径一轮定案；高风险路径（`review.xhigh`）或 `deliver-review` 改了代码时在同会话做一次轻量复核。只删内部文档免审；新增内部文档正文进审查（`# 说明文字`），改类型或权限的内部文档按代码审。共用策略中 `review.xhigh`、分支回退或 `deliver-review` 覆盖免审（已在 `agents` 中配了非空列表的仍按其配置，免审或未列出的走 `default`）。
+- **审查策略与账本**：审查器输出高/中/低风险清单（无通过或拒绝权），由主开发负责人逐条填写「处理：」（全部明确不改可在原提交放行；声称已修须推新提交，以“接受”开头、又写了已修、已改、已补或修好的也算声称已修；发现全在 `internal` 内部文档时只删文档的推送也算修复）。普通路径一轮定案；高风险路径（`review.xhigh`）或 `deliver-review` 改了代码时在同会话做一次轻量复核。只删内部文档免审；新增内部文档正文进审查（`# 说明文字`），改类型或权限的内部文档按代码审。共用策略中 `review.xhigh`、分支回退或 `deliver-review` 覆盖免审（已在 `agents` 中配了非空列表的仍按其配置，免审或未列出的走 `default`）。
 - **检查、合并与发布**：完整检查只认当前提交最新一次 `pull_request` 工作流及全部必需 job 成功（草稿与 `skipped` 不算）；同仓库多 PR 并发审查和检查，仅最终同步与合并按仓库串行加锁；`check.follow_main: false` 允许后续 `main` 前进后直接合并已检提交；交付前已失败的检查自动重跑一次。发布范围对比健康版本到目标提交的完整差异，仅普通内部文档变化可跳过发布；健康接口默认仅允许 HTTPS（测试开关额外允许 `http://127.0.0.1`）。
 
 ## 版本与兼容
