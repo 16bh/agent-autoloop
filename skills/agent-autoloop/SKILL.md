@@ -227,7 +227,7 @@ gh api repos/owner/app/statuses/<完整提交编号> -f context=delivery-agent/<
   run: ./项目已有的发布命令
 ```
 
-健康接口返回的版本必须能提取到 Git 提交，并且业务字段满足 `require`。普通运行只允许 HTTPS；`--test-local-health` 和 Action 的 `test-local-health: 'true'` 仅用于明确的本机测试，额外允许 `http://127.0.0.1`。这不让 GitHub 托管 runner 访问你的电脑。
+健康接口返回的版本必须能提取到 Git 提交，并且业务字段满足 `require`：每一项和接口返回的同名字段完全相等，值只能是字符串、数字、布尔或 `null`，写成对象或数组时设置读不进来。普通运行只允许 HTTPS；`--test-local-health` 和 Action 的 `test-local-health: 'true'` 仅用于明确的本机测试，额外允许 `http://127.0.0.1`。这不让 GitHub 托管 runner 访问你的电脑。
 
 ## MCP 与密钥撤销
 
