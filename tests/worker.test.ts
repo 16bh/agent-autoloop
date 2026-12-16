@@ -25,7 +25,7 @@
 // call is run together with what came before it and counts as work done; an agent out of quota doesn't say until when, or
 // is started again in a new session that fails the same way; a failed turn whose agent won't go, or leaves
 // something holding its output, or closes its output and stays, holds its place until the time limit and loses the real
-// reason.
+// reason. Seeing a final message before a process exits must not hide its failing exit code.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -742,6 +742,34 @@ test("the session is told to the hub while it runs, with its link", async () => 
   await until(w, () => hub.starts.some((s) => s.session === "s-9" && s.link === "app://s-9"));
   open();
   await until(w, () => hub.results.length === 1);
+});
+
+test("a failing exit after a final message counts unless the worker stopped the finished turn", async () => {
+  const hub = fakeHub();
+  const recover = (state: object) => {
+    const given = job({ use: "zcode" });
+    const dir = join(home, "worker", "runs", `${given.run}-1`);
+    mkdirSync(dir, { recursive: true });
+    const entry = { run: given.run, token: given.token, job: given, turn: 1, repairs: 0, ...state };
+    writeFileSync(join(dir, "entry.json"), JSON.stringify(entry));
+    writeFileSync(join(dir, "stdout-1.log"), JSON.stringify({ sessionId: "sess_1", response: "处理完毕" }));
+    writeFileSync(join(dir, "stderr-1.log"), "postprocess failed");
+    writeFileSync(join(dir, "exit-1"), "1");
+    return given;
+  };
+  const unobserved = recover({});
+  const observed = recover({ finishedAt: 1000 });
+  const stopped = recover({ finishedAt: 1000, stopping: 32000, why: "finished" });
+  const w = worker(hub);
+  await w.tick();
+  await w.tidy();
+  for (const given of [unobserved, observed]) {
+    const result = resultOf(hub, given);
+    assert.equal(result.outcome, "failed", "polling the answer must not hide exit code 1");
+    assert.equal(result.error, "postprocess failed");
+    assert.equal(result.session, "sess_1");
+  }
+  assert.equal(resultOf(hub, stopped).summary, "处理完毕");
 });
 
 test("a turn that is over but doesn't exit is ended after a while, and its answer counts", async () => {
