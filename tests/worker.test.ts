@@ -14,7 +14,7 @@
 // taken as told when the telling failed, tried without end, or not told again after it came back and went away again.
 // Session-cumulative usage must become per-launch deltas, including after a worker restart.
 // A shell replacing itself with the final move must not lose its identity before the exit file is published.
-// A failed or timed-out receipt repair must preserve the original business outcome; cancellation must reap a child
+// A failed or timed-out repair, or one omitting the receipt, must preserve the business outcome; cancellation must reap a child
 // ignoring SIGTERM even after restart; adding usage must not turn a missing price into a reported zero.
 // A plugin that can't read what it printed, or gives back nothing, ends the worker, holds the run for ever, counts a run still
 // going as ended, or starts its prompt again in a new session, whether the run ended or vanished; or hands in a session made
@@ -608,6 +608,30 @@ for (const failure of ["exit", "timeout", "unreadable", "empty", "failed-message
     );
   });
 }
+
+test("a repair without a receipt cannot turn a failed job into a success after restart", async () => {
+  const hub = fakeHub();
+  const given = job({ use: "scripted" });
+  const dir = join(home, "worker", "runs", `${given.run}-1`);
+  mkdirSync(dir, { recursive: true });
+  const original = `session=s\n没跑成：网络断了\n${FENCE}json\n{"notice":[{"title":"需查看","text":"服务不可达"}]}\n${FENCE}\n`;
+  writeFileSync(join(dir, "stdout-1.log"), original);
+  writeFileSync(join(dir, "stdout-2.log"), "session=s\n已重发，请确认\n");
+  writeFileSync(join(dir, "exit-2"), "0");
+  writeFileSync(
+    join(dir, "entry.json"),
+    JSON.stringify({ run: given.run, token: given.token, job: given, turn: 2, repairs: 1, session: "s", resume: "s" }),
+  );
+  const w = worker(hub);
+  await w.tick();
+  await w.tidy();
+  assert.equal(hub.results.length, 1);
+  const result = hub.results[0];
+  assert.equal(result.outcome, "failed");
+  assert.equal(result.error, "网络断了");
+  assert.equal(result.notice.length, 1);
+  assert.match(result.notice[0].text, /stdout-1\.log/);
+});
 
 test("a receipt that stays unreadable is given up on: the run ends on its first line, and the owner hears", async () => {
   const hub = fakeHub();

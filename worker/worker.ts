@@ -513,9 +513,13 @@ export function createWorker({
       const limited = dateTime(seen.limitedUntil) && { limitedUntil: seen.limitedUntil };
       return endWith(entry, { outcome: "failed", error: fit(error, 500), ...limited, ...known, ...usage });
     }
-    const { result, problem } = resultFrom(readMessage(seen.text), { session, usage: entry.usage });
-    if (entry.repairs && !problem && result.outcome === "failed") return discardReceipt(entry, adapter, result.error!);
-    if (!problem) return endWith(entry, result);
+    const message = readMessage(seen.text);
+    const { result, problem } = resultFrom(message, { session, usage: entry.usage });
+    if (!problem) {
+      if (entry.repairs && result.outcome === "failed") return discardReceipt(entry, adapter, result.error!);
+      if (entry.repairs && !message.receipt) return discardReceipt(entry, adapter, "重写时没有附上回执");
+      return endWith(entry, result);
+    }
     // Its work is done and only the receipt is wrong: it writes the receipt again, and does nothing again.
     if (entry.repairs < REPAIRS && seen.session) {
       log(`run ${entry.run}: receipt not readable (${problem}); asking again`);
