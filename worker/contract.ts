@@ -16,9 +16,14 @@ const JSON_BLOCK = /(?<=^|\n)[ \t]*```json[ \t]*\r?\n((?:[^\n]*\n)*?)[ \t]*```[ 
 const OPENED = /(?<=^|\n)[ \t]*```agent-autoloop[ \t]*\r?\n/;
 const unique = <T>(items: T[]) => [...new Set(items)];
 
-/** The last receipt block in what an Agent said, as it wrote it, for a run keeping one its last turn left out. */
+/** Keep even a broken receipt for repair: skipping it can bring back a request an earlier turn made. */
 export function receiptBlock(said: string): string | undefined {
-  return [...said.matchAll(BLOCK)].at(-1)?.[0];
+  const complete = [...said.matchAll(BLOCK)].at(-1)?.[0];
+  if (complete !== undefined) return complete;
+  const opened = OPENED.exec(said);
+  if (opened) return said.slice(opened.index);
+  const json = [...said.matchAll(JSON_BLOCK)].at(-1)?.[0];
+  return json && readMessage(json).problem ? json : undefined;
 }
 
 function describeEvent({ sourceName, type, subject, link }: Job["context"]["events"][number]) {
