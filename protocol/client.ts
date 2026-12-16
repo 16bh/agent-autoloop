@@ -22,11 +22,12 @@ export function hubClient(url: string, key: string) {
       signal: AbortSignal.timeout(timeout * 1000),
     });
     const text = await response.text();
-    let data: any = null;
+    let data: any;
     try {
-      data = text ? JSON.parse(text) : null;
+      data = JSON.parse(text);
     } catch {}
     if (!response.ok) throw new HubError(response.status, data?.error ?? `中台返回 ${response.status}`);
+    if (data === undefined) throw new HubError(response.status, `中台 ${base + path} 返回的成功响应不是 JSON`);
     return data;
   }
   return {
