@@ -4,7 +4,7 @@
 // of the hub it writes in a receipt, so it needs no tool, no key and no connection to the hub at all.
 import { InputError } from "../kernel/errors.ts";
 import type { Job } from "../protocol/job.ts";
-import { parseResult, type Result } from "../protocol/validate.ts";
+import { MAX_BODY, parseResult, type Result } from "../protocol/validate.ts";
 
 const FAILED = ["没跑成", "FAILED"];
 const NOTHING = ["没事可做", "NOTHING"];
@@ -189,7 +189,14 @@ export function resultFrom(
   };
   if (message.problem) return { result: base, problem: message.problem };
   try {
-    return { result: parseResult({ ...base, ...message.receipt }) };
+    const result = parseResult({ ...base, ...message.receipt });
+    // Each part within its limit can still add up to more than the hub reads: refused, the whole result would be lost.
+    const bytes = Buffer.byteLength(JSON.stringify(result));
+    if (bytes > MAX_BODY) {
+      const problem = `整份回执 ${bytes} 字节，超过中台一次能收的 ${MAX_BODY} 字节：少交几个 events，或者把 detail 写短`;
+      return { result: base, problem };
+    }
+    return { result };
   } catch (error) {
     if (error instanceof InputError) return { result: base, problem: error.message };
     throw error;

@@ -14,6 +14,7 @@
 // taken as told when the telling failed, tried without end, or not told again after it came back and went away again.
 // Session-cumulative usage must become per-launch deltas, including after a worker restart.
 // A shell replacing itself with the final move must not lose its identity before the exit file is published.
+// A receipt too big for the hub to take is handed in and lost rather than rewritten.
 // A failed or timed-out repair, or one omitting the receipt, must preserve the business outcome; cancellation must reap a child
 // ignoring SIGTERM even after restart; adding usage must not turn a missing price into a reported zero.
 // A plugin that can't read what it printed, or gives back nothing, ends the worker, holds the run for ever, counts a run still
@@ -545,6 +546,28 @@ test("a receipt that can't be read is asked for again in the same session, doing
   assert.deepEqual(hub.results[0].notice, [{ title: "看一眼", text: "这个" }]);
   assert.equal(hub.results[0].session, "s-1");
   assert.deepEqual(hub.results[0].usage, { input: 2, output: 2 }, "both turns count; no turn reported a price");
+});
+
+test("a receipt too big for the hub to take in one go is asked for again, not handed in and lost", async () => {
+  const hub = fakeHub();
+  const events = Array.from({ length: 100 }, (_, i) => ({ id: `row-${i}`, type: "item", detail: "中".repeat(3500) }));
+  const big = said(
+    "too-big",
+    `session=s-big\n做完了\n\n${FENCE}agent-autoloop\n${JSON.stringify({ events })}\n${FENCE}\n`,
+  );
+  const small = said(
+    "small-enough",
+    `session=s-big\n做完了\n\n${FENCE}agent-autoloop\n${JSON.stringify({ events: events.slice(0, 10) })}\n${FENCE}\n`,
+  );
+  const script = `if [ -n "$1" ]; then cat "${small}"; echo "$2" > "${folder}/big-asked-again.txt"; exit 0; fi; echo did-it >> "${folder}/big-work.txt"; cat "${big}"`;
+  hub.jobs.push(job({ use: "scripted", command: [script] }));
+  const w = worker(hub);
+  await until(w, () => hub.results.length === 1);
+  assert.equal(readFileSync(join(folder, "big-work.txt"), "utf8"), "did-it\n", "the work was done once");
+  const asked = readFileSync(join(folder, "big-asked-again.txt"), "utf8");
+  assert.match(asked, /不要重做/);
+  assert.match(asked, /少交几个 events/, "it's told what to cut");
+  assert.equal(hub.results[0].events.length, 10);
 });
 
 test("a plugin with sessions and nothing to open gets to rewrite its receipt too", async () => {

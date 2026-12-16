@@ -154,6 +154,9 @@ const validUsage = (usage: unknown) =>
   (isItem(usage) &&
     Object.values(usage as Item).every((count) => typeof count === "number" && Number.isFinite(count) && count >= 0));
 
+/** The most bytes the hub reads in one request: a whole result, receipt and all, has to fit. */
+export const MAX_BODY = 1024 * 1024;
+
 export function parseResult(input: unknown): Result {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     throw new InputError("结果要是一个 JSON 对象");
