@@ -39,6 +39,8 @@
 
 ## 规则
 
+`rules.json` 和 `config.json` 用 UTF-8 保存。读取时会忽略文件开头的字节顺序标记（BOM），字符串里的字符原样保留。
+
 ```jsonc
 {
   "timezone": "Asia/Shanghai", // 定时和“今天”用的时区，默认系统时区
