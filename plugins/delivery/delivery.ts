@@ -231,7 +231,6 @@ export async function deliver(
   // only the final merge (and any re-sync if main moved in the meantime) takes the per-repo lock, which is released
   // before Ship tracking (waitLive) or while waiting on external approval (auto_merge).
   let round = 0;
-  let heldLock = false;
   if (io.checkRerun?.head !== head) io.checkRerun = { head, began: io.askedAt ?? io.now?.() ?? Date.now() };
   const began = io.checkRerun.began;
   let prechecked: {
@@ -425,7 +424,7 @@ export async function deliver(
           }
           if (state === "passed" || pr.auto_merge) {
             // Once this PR's own check is green, take the per-repo merge lock so only the final sync/merge serializes.
-            if (!inLock && io.withMergeLock && !pr.auto_merge && !heldLock) {
+            if (!inLock && io.withMergeLock && !pr.auto_merge) {
               prechecked = { head, base, reviewed, exempt, after, checkStartedAt };
               return "need_lock";
             }
@@ -486,9 +485,9 @@ export async function deliver(
               pr = await io.api(`pulls/${number}`);
               if (pr.merged_at) return "done";
               if (!auto || !pr.auto_merge) throw new Error("尚未确认合并，稍后继续核实");
-              // Auto-merge is armed and waiting (e.g. external CODEOWNERS approval): release the merge lock so other PRs go on.
-              if (inLock) return "done";
             }
+            // Wait for approval outside the lock, even if someone else armed auto-merge while we were acquiring it.
+            if (inLock && pr.auto_merge) return "done";
           }
           try {
             await io.wait();
@@ -507,8 +506,7 @@ export async function deliver(
     return "done";
   };
   let stage = await runRounds(false);
-  if (stage === "need_lock" && io.withMergeLock) {
-    heldLock = true;
+  while (stage === "need_lock" && io.withMergeLock) {
     // Do not count the unlocked pre-check round against the 3-round sync budget inside the lock.
     round = Math.max(0, round - 1);
     stage = await io.withMergeLock(() => runRounds(true));
