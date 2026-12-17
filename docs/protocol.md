@@ -224,7 +224,8 @@ POST /v1/runs/12/result    Authorization: Bearer <token>   Result
 // Result
 {
   "outcome": "done" | "nothing" | "failed" | "cancelled",
-  "summary": "一句话", "error": "没跑成的原因", "limitedUntil": "2026-11-06T13:50:00+08:00", "session": "…",
+  "summary": "一句话", "error": "没跑成的原因", "session": "…",
+  "limitedUntil": "2026-11-06T13:50:00+08:00", // 仅 outcome 为 failed 时可填
   "usage": { "input": 0, "output": 0, "cached": 0, "cost": 0 },
   // 下面就是回执，一个事务里一次生效
   "ask":     [{ "title", "text", "options": ["…", "…"], "recommend": 0, "about": "留给接着干的自己", "key": "这件事的固定名字" }],
