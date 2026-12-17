@@ -19,7 +19,7 @@ function Invoke-RepoGit {
 
 [IO.Directory]::CreateDirectory($installRoot) | Out-Null
 $from = $repository
-if (Test-Path (Join-Path $app '.git')) { $from = Invoke-RepoGit -C $app config --get remote.origin.url }
+if (Test-Path -LiteralPath (Join-Path $app '.git')) { $from = Invoke-RepoGit -C $app config --get remote.origin.url }
 $release = $null
 $normalizedFrom = $from.Trim().TrimEnd('/') -creplace '\.git$', ''
 $publishedRemotes = @("https://github.com/$publishedPath", "git@github.com:$publishedPath", "ssh://git@github.com/$publishedPath")
@@ -28,7 +28,7 @@ if ($publishedRemotes -ccontains $normalizedFrom) {
     $versions = @($tags | ForEach-Object { if ($_ -match 'refs/tags/(v\d+\.\d+\.\d+)$') { $Matches[1] } } | Sort-Object { [version]$_.Substring(1) })
     if ($versions.Count) { $release = $versions[-1] }
 }
-if (!(Test-Path (Join-Path $app '.git'))) {
+if (!(Test-Path -LiteralPath (Join-Path $app '.git'))) {
     $clone = @('-c', 'core.autocrlf=false', '-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', '1')
     if ($release) { $clone += @('--branch', $release) }
     Invoke-RepoGit @clone -- $repository $app
@@ -50,7 +50,7 @@ if (!$env:AGENT_AUTOLOOP_HOME) {
 
 if ($installArgs.Count -and $installArgs[0] -eq 'join') {
     & $node --disable-warning=ExperimentalWarning $program @installArgs
-} elseif (Test-Path (Join-Path $installRoot 'config.json')) {
+} elseif (Test-Path -LiteralPath (Join-Path $installRoot 'config.json')) {
     Write-Host '更新好了。'
     if ('--no-service' -notin $installArgs) { & $node --disable-warning=ExperimentalWarning $program service install }
 } else {
