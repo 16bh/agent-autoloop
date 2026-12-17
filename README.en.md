@@ -34,6 +34,8 @@ macOS / Linux:
 curl -fsSL https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/install.sh | sh
 ```
 
+On macOS and Linux, the installer resolves a relative `AGENT_AUTOLOOP_HOME` from the current directory and uses an absolute target for the link on PATH. Set the variable to the same absolute data directory when working elsewhere.
+
 The installer and `agent-autoloop update` both install the newest [release](https://github.com/KKKKhazix/agent-autoloop/releases), which has passed every check.
 
 Then run a real loop with your own agent — ask, exit while it waits, make the call, resume:

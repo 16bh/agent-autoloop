@@ -34,6 +34,8 @@ macOS / Linux：
 curl -fsSL https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/install.sh | sh
 ```
 
+macOS 和 Linux 安装时，相对的 `AGENT_AUTOLOOP_HOME` 从当前目录算起。安装器给 PATH 里的命令创建指向程序绝对路径的链接。换目录使用时，把这个变量设为同一数据目录的绝对路径。
+
 安装和 `agent-autoloop update` 都装最新的 [Release](https://github.com/KKKKhazix/agent-autoloop/releases)，那是通过了全部检查的版本。
 
 装好后用你本机的 Agent 真实走一遍“提问 → 退出等回复 → 拍板 → 接着干完”：
