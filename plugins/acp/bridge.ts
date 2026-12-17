@@ -152,7 +152,7 @@ export async function bridge(turn: Turn) {
   };
   // A model or level the agent doesn't offer would run the turn on another; one that offers no choice runs as it did.
   const choose = async (offered: any) => {
-    const options: any[] = Array.isArray(offered?.configOptions) ? offered.configOptions : [];
+    let options: any[] = Array.isArray(offered?.configOptions) ? offered.configOptions : [];
     const values = (category: string) => {
       const option = options.find((option) => option?.category === category && Array.isArray(option.options));
       const items =
@@ -175,7 +175,11 @@ export async function bridge(turn: Turn) {
     };
     const models: any[] = Array.isArray(offered?.models?.availableModels) ? offered.models.availableModels : [];
     const whole = models.map((model) => model?.modelId).filter((id) => typeof id === "string");
-    if (turn.model) await set("model", turn.model, "模型", whole);
+    if (turn.model) {
+      const updated = await set("model", turn.model, "模型", whole);
+      // Switching models can change both the level choices and their option id. Older agents return no list.
+      if (Array.isArray(updated?.configOptions)) options = updated.configOptions;
+    }
     if (turn.effort) await set("thought_level", turn.effort, "思考深度");
   };
   const stop = () => child.kill("SIGTERM");
