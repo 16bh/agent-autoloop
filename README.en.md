@@ -91,6 +91,8 @@ No glue code needed. Open `~/.agent-autoloop/rules.json` and, under `rules`, dec
 }
 ```
 
+Schedules use the rules' time zone. For example, `0 9 29 2 */6` runs at 9 AM only when February 29 falls on a Saturday or Sunday. After the 2032 run, the next one is February 29, 2048, even with the 16-year gap.
+
 External events work the same way once the source is connected. To hand new GitHub issues to Codex, first register `github` under `sources` ([guide](skills/agent-autoloop/SKILL.md#接一个事件插件)):
 
 ```json
