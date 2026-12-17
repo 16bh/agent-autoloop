@@ -8,7 +8,8 @@
 // session something else has open just now is taken for one the agent refused, so the work is done again in a new one.
 // A U+2028 or U+2029 in anything the agent says, which JSON leaves as it is, cuts the line and ends the turn.
 // With edit access, a link in the folder that goes nowhere, or through such a link, passes for a new file inside it, and
-// writing through it lands outside. A permission request that gives only the tool call's id is judged as if it had no kind;
+// writing through it lands outside. A malformed permission location crashes the bridge instead of being refused. A permission
+// request that gives only the tool call's id is judged as if it had no kind;
 // what an earlier message said of the call hides what this one says, or a field left empty wipes what was known. A thought
 // in the middle of a message loses its first half; a finished tool call between two messages with no id runs them together,
 // so a "没跑成" after it reads as work done; a line that can't be read, which an agent must not write, is passed over, so one
@@ -430,6 +431,10 @@ test("ACP judges a permission on all that's been said of the tool call, the requ
     ["another call's kind", "read", [call("t", { kind: "read" })], { toolCallId: "other" }, "reject"],
     ["edit inside", "edit", [call("t", { kind: "edit", ...location(inside) })], { toolCallId: "t" }, "allow"],
     ["edit outside", "edit", [call("t", { kind: "edit", ...location(outside) })], { toolCallId: "t" }, "reject"],
+    ["locations not a list", "edit", [], { toolCallId: "t", kind: "edit", locations: location(inside) }, "reject"],
+    ["a null location", "edit", [], { toolCallId: "t", kind: "edit", locations: [null] }, "reject"],
+    ["a location without a path", "edit", [], { toolCallId: "t", kind: "edit", locations: [{}] }, "reject"],
+    ["a non-string path", "edit", [], { toolCallId: "t", kind: "edit", locations: [{ path: 7 }] }, "reject"],
     [
       "kind and place in two messages",
       "edit",

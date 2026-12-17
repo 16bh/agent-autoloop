@@ -34,14 +34,19 @@ function resolved(file: string): string | null {
 export function permission(turn: Pick<Turn, "access" | "cwd">, params: any) {
   const tool = params.toolCall ?? {};
   const inside = (location: any) => {
-    if (typeof location.path !== "string" || !isAbsolute(location.path)) return false;
+    if (!location || typeof location !== "object" || typeof location.path !== "string" || !isAbsolute(location.path))
+      return false;
     const target = resolved(location.path);
     if (target === null) return false;
     const path = relative(realpathSync(turn.cwd), target);
     return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
   };
   const editsInside =
-    turn.access === "edit" && tool.kind === "edit" && tool.locations?.length > 0 && tool.locations.every(inside);
+    turn.access === "edit" &&
+    tool.kind === "edit" &&
+    Array.isArray(tool.locations) &&
+    tool.locations.length > 0 &&
+    tool.locations.every(inside);
   const allowed = turn.access === "full" || tool.kind === "read" || tool.kind === "search" || editsInside;
   const option = params.options?.find((option: any) => option.kind === (allowed ? "allow_once" : "reject_once"));
   return option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
