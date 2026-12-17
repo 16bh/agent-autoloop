@@ -278,7 +278,7 @@ test("status goes back a page of runs when given before; runs lists finished run
     const paged = (await mcp.answered(4)).result;
     assert.equal(paged.isError, undefined);
     assert.deepEqual(JSON.parse(paged.content[0].text), { runs: [finished], before: null });
-    assert.deepEqual(urls, ["/v1/state?before=41", "/v1/runs?rule=%E5%B7%A1%E6%A3%80&before=41", "/v1/state"]);
+    assert.deepEqual(urls, ["/v1/state?before=41", "/v1/runs?rule=%E5%B7%A1%E6%A3%80&before=41", "/v1/runs"]);
   } finally {
     await mcp.close();
   }
