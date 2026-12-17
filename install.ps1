@@ -4,7 +4,8 @@ $installArgs = @($args)
 $published = 'https://github.com/KKKKhazix/agent-autoloop.git'
 $publishedPath = 'KKKKhazix/agent-autoloop'
 $repository = if ($env:AGENT_AUTOLOOP_REPO) { $env:AGENT_AUTOLOOP_REPO } else { $published }
-$installRoot = if ($env:AGENT_AUTOLOOP_HOME) { [IO.Path]::GetFullPath($env:AGENT_AUTOLOOP_HOME) } else { Join-Path $env:USERPROFILE '.agent-autoloop' }
+# Set-Location changes PowerShell's location and the working directory of child processes, but .NET can still see the old one.
+$installRoot = if ($env:AGENT_AUTOLOOP_HOME) { [IO.Path]::GetFullPath([IO.Path]::Combine($PWD.ProviderPath, $env:AGENT_AUTOLOOP_HOME)) } else { Join-Path $env:USERPROFILE '.agent-autoloop' }
 $app = Join-Path $installRoot 'app'
 $program = Join-Path $app 'bin\agent-autoloop.ts'
 $node = (Get-Command node.exe -ErrorAction Stop).Source

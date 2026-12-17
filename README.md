@@ -28,6 +28,8 @@ Windows PowerShell：
 iex ((irm https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/install.ps1).TrimStart([char]0xFEFF))
 ```
 
+如果用 `AGENT_AUTOLOOP_HOME` 指定相对路径，安装器和命令行都以 PowerShell 当前目录为准。
+
 macOS / Linux：
 
 ```bash
