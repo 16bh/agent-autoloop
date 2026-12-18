@@ -144,6 +144,23 @@ test("a newer hub answers runs across rules in one request", async () => {
   assert.deepEqual(asked, [{ rule: undefined, before: 10 }]);
 });
 
+test("a hub that still needs a rule name is paged through state when none is given; a named rule's refusal is reported", async () => {
+  const { page, asked } = hub(100);
+  const needsRule = {
+    state: page,
+    ruleRuns: async () => {
+      throw new HubError(400, "缺规则名");
+    },
+  };
+  const found = await readRuns(needsRule, undefined, 50);
+  assert.deepEqual(
+    found.runs.map((one: any) => one.id),
+    ids(49, 30),
+  );
+  assert.deepEqual(asked, [50]);
+  await assert.rejects(readRuns(needsRule, "B", 50), { status: 400 });
+});
+
 test("--before starts the list there", async () => {
   const { page, asked } = hub(100);
   const found = await findRuns(page, { before: 50 });
