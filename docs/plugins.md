@@ -10,7 +10,7 @@
 
 事件插件、接单程序、通道和命令行共用同一套 HTTP + JSON 接口。只用 Shell 接协议，可以看 [接单脚本](../examples/worker.sh) 和 [通道脚本](../examples/channel.sh)：设置中台地址与密钥后运行，需要 `curl`、`jq`。它们适合演示短任务；长任务使用内置接单程序的心跳、停止和恢复能力。
 
-页面、脚本这类本人的客户端要读轮次和事件，用本人密钥请求 `GET /v1/state`、`GET /v1/runs?rule=<规则名>`、`GET /v1/runs/<编号>/why` 和 `GET /v1/stream`（见[协议](protocol.md)），或者用 `agent-autoloop mcp`。不要直接打开 `hub.db`：它是中台的内部存储，表和索引会随版本变化，启动时可能从日志重建；查询顺序只按中台自己的查询调过，别的查询可能慢到把中台卡住。
+页面、脚本这类本人的客户端要读轮次和事件，用本人密钥请求 `GET /v1/state`、`GET /v1/runs`（可用 `rule` 和 `before` 分页筛选）、`GET /v1/runs/<编号>/why` 和 `GET /v1/stream`（见[协议](protocol.md)），或者用 `agent-autoloop mcp`。不要直接打开 `hub.db`：它是中台的内部存储，表和索引会随版本变化，启动时可能从日志重建；查询顺序只按中台自己的查询调过，别的查询可能慢到把中台卡住。
 
 一个插件就是一个目录，入口为 `agent.ts`、`channel.ts` 或 `source.ts`。只用 `node:` 模块和自己目录里的文件，类型在插件里声明；不要相对引用引擎源码：装在 `~/.agent-autoloop/plugins/` 的插件，相对路径到不了引擎。内置插件和引擎放在一起发布，才能直接引 `worker/agents.ts` 里的 `findProgram`、`tail` 这些小工具，引擎不反过来引插件。
 
