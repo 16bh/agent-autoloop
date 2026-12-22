@@ -264,7 +264,8 @@ async function control(call: Call, encoded: string, action: string) {
 function state(call: Call) {
   requireKey(call, "owner");
   const before = call.url.searchParams.get("before");
-  if (before !== null && !POSITIVE_ID.test(before)) throw new InputError("编号不正确");
+  if (before !== null && (!POSITIVE_ID.test(before) || !Number.isSafeInteger(Number(before))))
+    throw new InputError("编号不正确");
   return json(call.services.state(call.now, before === null ? undefined : Number(before)));
 }
 
