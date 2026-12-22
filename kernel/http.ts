@@ -205,7 +205,7 @@ async function cardAction(call: Call, id: number, action: string) {
     const who = channel ? { by: given?.by, ref: given?.ref, channel } : { by: "本人" };
     return json(act(call, "answer", id, { choice: given?.choice, text: given?.text, ...who }));
   }
-  if (!Number.isInteger(given?.version)) throw new InputError("要说明是哪个版本");
+  if (!Number.isSafeInteger(given?.version) || given.version < 1) throw new InputError("要说明是哪个版本");
   const ref = typeof given.ref === "string" ? given.ref : null;
   act(call, action, channel, id, given.version, action === "delivered" ? ref : String(given.error ?? ""));
   return json({ ok: true });
