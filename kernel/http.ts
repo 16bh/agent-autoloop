@@ -5,7 +5,7 @@ import { AuthError, Conflict, InputError, NotFound } from "./errors.ts";
 import { iso, type Row, type View } from "./evolve.ts";
 import { agentsOf, cancels, cardView, configuration, eventOutcome } from "./query.ts";
 import { eventRule, ruleOf } from "./rules.ts";
-import { isAsk, MAX_BODY } from "../protocol/validate.ts";
+import { isAsk, MAX_BODY, zonedTime } from "../protocol/validate.ts";
 
 export type Services = {
   now(): number;
@@ -246,7 +246,7 @@ async function control(call: Call, encoded: string, action: string) {
   const type = CONTROL_INPUTS[action];
   if (action === "replay") {
     const { since } = given as Row;
-    const from = typeof since === "string" && /(Z|[+-]\d\d:\d\d)$/.test(since) ? Date.parse(since) : NaN;
+    const from = zonedTime(since);
     if (!Number.isFinite(from)) throw new InputError("since 要是带时区的 ISO 时间：补跑从这个时间起暂停时跳过的事件");
     // Picked out here and checked again as they're taken, so what another replay took in between isn't taken twice.
     const events = call.services.skipped(name, iso(from), true).events.map((event) => event.id);
