@@ -2,7 +2,8 @@
 // unknown flag is ignored and the command quietly does something else; a client can't tell where in the log the state
 // was read, so it replays the whole log or misses what came between; an owner's card can't be tied to the matter it's
 // about; a rule's tags don't reach its line, its runs and cards or the round's context, so a client grouping by them or an
-// Agent wanting to know which group it works for has to guess; a rule without tags hands an Agent a context unlike before.
+// Agent wanting to know which group it works for has to guess; a rule without tags hands an Agent a context unlike before;
+// an overdue timer is listed as still upcoming before the tick clears it.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
@@ -48,6 +49,11 @@ test("state exposes only pending timers on the first page", () => {
     { rule: "意见", lane: "#timer", key: "verify", about: "核对结果", at: new Date(at(100)).toISOString() },
   ]);
   assert.deepEqual(hub.stateOf(at(2), job.run + 1).timers, []);
+  assert.deepEqual(
+    hub.stateOf(at(101)).timers,
+    [],
+    "a timer past its time is no longer upcoming before the tick clears it",
+  );
   hub.execute("tick", [], at(101));
   assert.deepEqual(hub.stateOf(at(101)).timers, []);
 });
