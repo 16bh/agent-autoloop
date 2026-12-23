@@ -12,7 +12,8 @@
 // week, or sends you to a command that doesn't work; a link opens when no channel takes links; a channel isn't told which
 // matter a card is about, so a task sent in one chat can't be answered in that chat; a card's note left for the next
 // round goes to a channel or shows on its link page; an empty or malformed choice selects an option; a resolve's
-// reason limit counts characters, not UTF-16 code units; a delivery report accepts a version the card schema refuses.
+// reason limit counts characters, not UTF-16 code units; a claim id limit also counts characters, not UTF-16 code units;
+// a delivery report accepts a version the card schema refuses.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -168,6 +169,17 @@ test("a worker's wait: what arrives while it waits comes at once; nothing comes,
   assert.equal(conflict.status, 409);
   const bad = await call(`/v1/work?claim=${"x".repeat(201)}&wait=0`, { key: keys.w2 });
   assert.equal(bad.status, 400);
+});
+
+test("a claim id's limit counts code points, not UTF-16 code units", async () => {
+  const accepted = await call(`/v1/work?claim=${encodeURIComponent("😀".repeat(200))}&wait=0&capacity=0`, {
+    key: keys.w2,
+  });
+  assert.equal(accepted.status, 200);
+  const refused = await call(`/v1/work?claim=${encodeURIComponent("😀".repeat(201))}&wait=0&capacity=0`, {
+    key: keys.w2,
+  });
+  assert.equal(refused.status, 400);
 });
 
 test("a source tells under its own name, once per key; a worker only as its own task", async () => {

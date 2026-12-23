@@ -163,7 +163,7 @@ async function work(call: Call) {
   const { services, request, url, token } = call;
   const worker = requireKey(call, "worker");
   const claim = url.searchParams.get("claim") ?? "";
-  if (!claim || claim.length > 200) throw new InputError("claim 是这次领活的编号，最多 200 字");
+  if (!claim || [...claim].length > 200) throw new InputError("claim 是这次领活的编号，最多 200 字");
   const running = (url.searchParams.get("running") ?? "").split(",").filter((id) => POSITIVE_ID.test(id));
   act(call, "heartbeat", worker, running.map(Number));
   const until = waitUntil(call);
