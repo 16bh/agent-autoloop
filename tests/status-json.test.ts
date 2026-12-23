@@ -4,7 +4,7 @@
 // about; a rule's tags don't reach its line, its runs and cards or the round's context, so a client grouping by them or an
 // Agent wanting to know which group it works for has to guess; a rule without tags hands an Agent a context unlike before;
 // an overdue timer is listed as still upcoming before the tick clears it; hop-blocked events lose a field on the way into
-// state.blocked or are also listed as unrouted work.
+// state.blocked or are also listed as unrouted work; closed cards in recentCards lose their tags, lane or about note.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
@@ -156,4 +156,22 @@ test("the state lists hop-blocked events with their fields and not as unrouted w
     false,
     "a blocked event is not also listed as unrouted work",
   );
+});
+
+test("closed cards in recentCards keep their tags, lane and about note", () => {
+  hub.ingest("app", { id: "recent-card", type: "feedback.new", subject: "#recent" }, at(60));
+  const job = hub.claimNext("w1", "recent-card", at(60))!;
+  hub.finish(
+    job.run,
+    job.token,
+    {
+      outcome: "done",
+      ask: [{ title: "最近卡片", text: "看这个", options: ["是", "否"], about: "只留给下一轮的备注", key: "recent" }],
+    },
+    at(61),
+  );
+  const open = hub.stateOf(at(62)).cards.find((card: any) => card.title === "最近卡片")!;
+  hub.resolve(open.id, "不用了", "本人", at(63));
+  const recent = hub.stateOf(at(64)).recentCards.find((card: any) => card.title === "最近卡片")!;
+  assert.deepEqual([recent.tags, recent.lane, recent.about], [["shop", "反馈"], "#recent", "只留给下一轮的备注"]);
 });
