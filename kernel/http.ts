@@ -206,8 +206,19 @@ async function cardAction(call: Call, id: number, action: string) {
     return json(act(call, "answer", id, { choice: given?.choice, text: given?.text, ...who }));
   }
   if (!Number.isSafeInteger(given?.version) || given.version < 1) throw new InputError("要说明是哪个版本");
-  const ref = typeof given.ref === "string" ? given.ref : null;
-  act(call, action, channel, id, given.version, action === "delivered" ? ref : String(given.error ?? ""));
+  if (action === "delivered") {
+    const ref = given.ref ?? null;
+    if (ref !== null && (typeof ref !== "string" || [...ref].length > 500)) {
+      throw new InputError("消息编号必须是字符串，最多 500 字");
+    }
+    act(call, action, channel, id, given.version, ref);
+  } else {
+    const error = given.error;
+    // A longer one is cut where it's kept, not refused: channels pass on whatever their program said, and a refused report
+    // loses both the reason and the retry schedule.
+    if (typeof error !== "string") throw new InputError("失败原因必须是字符串");
+    act(call, action, channel, id, given.version, error);
+  }
   return json({ ok: true });
 }
 
