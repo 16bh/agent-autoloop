@@ -16,7 +16,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_BODY, parseResult } from "../protocol/validate.ts";
-import { promptFor, readMessage, repairPrompt, resultFrom } from "../worker/contract.ts";
+import { fitLink, promptFor, readMessage, repairPrompt, resultFrom } from "../worker/contract.ts";
 
 const job = (over: object = {}) => ({
   run: 7,
@@ -65,6 +65,13 @@ test("the prompt names the rule's tags in the context file only when the rule ha
   const tagged = { ...base, context: { ...base.context, tags: ["shop"] } };
   assert.match(promptFor(tagged as any, "/tmp/ctx.json"), /tags 是这条规则的标签/);
   assert.doesNotMatch(promptFor(base as any, "/tmp/ctx.json"), /tags/);
+});
+
+test("fitLink preserves existing percent escapes while encoding raw characters", () => {
+  assert.equal(
+    fitLink("https://example.test/a%20b/%E4%B8%AD?q=hello world"),
+    "https://example.test/a%20b/%E4%B8%AD?q=hello%20world",
+  );
 });
 
 test("the prompt says what to do and how to end, but not what anyone wrote", () => {

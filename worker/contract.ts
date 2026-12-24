@@ -132,8 +132,16 @@ export function fit(text: string, limit: number) {
 /** Encode a web address within its wire limit without cutting through one character's percent escapes. */
 export function fitLink(link: string, limit = 500) {
   let fitted = "";
-  for (const character of link) {
-    const encoded = encodeURI(character);
+  for (let offset = 0; offset < link.length;) {
+    let encoded: string;
+    if (link[offset] === "%" && /^[0-9a-fA-F]{2}$/.test(link.slice(offset + 1, offset + 3))) {
+      encoded = link.slice(offset, offset + 3);
+      offset += 3;
+    } else {
+      const character = String.fromCodePoint(link.codePointAt(offset)!);
+      encoded = encodeURI(character);
+      offset += character.length;
+    }
     if (fitted.length + encoded.length > limit) break;
     fitted += encoded;
   }
