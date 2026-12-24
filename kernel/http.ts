@@ -67,6 +67,11 @@ async function readJson(request: Request) {
 }
 
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: NO_STORE });
+function idOf(value: string | undefined) {
+  const id = Number(value);
+  if (!value || !POSITIVE_ID.test(value) || !Number.isSafeInteger(id)) throw new InputError("编号不正确");
+  return id;
+}
 function statusOf(error: unknown) {
   if (error instanceof TooLarge) return 413;
   if (error instanceof InputError) return 400;
@@ -321,14 +326,14 @@ async function route(call: Call): Promise<Response> {
   const sent = /^\/v1\/events\/([1-9][0-9]*)$/.exec(path);
   if (method === "GET" && sent) {
     // Another source's event is as missing as one never sent: a source can't learn which numbers are taken.
-    const found = eventOutcome(call.view, requireKey(call, "source"), Number(sent[1]));
+    const found = eventOutcome(call.view, requireKey(call, "source"), idOf(sent[1]));
     if (!found) throw new NotFound("没有这条事件");
     return json(found);
   }
   if (method === "POST" && path === "/v1/tell") return tell(call);
   if (method === "GET" && path === "/v1/work") return work(call);
   const [, runPart, action] = /^\/v1\/runs\/([1-9][0-9]*)\/(started|result|cancel|why)$/.exec(path) ?? [];
-  const runId = Number(runPart);
+  const runId = action ? idOf(runPart) : NaN;
   if (method === "GET" && action === "why") {
     requireKey(call, "owner");
     return json(services.why(runId));
@@ -341,7 +346,7 @@ async function route(call: Call): Promise<Response> {
   if (method === "POST" && action === "result") return json(act(call, "finish", runId, token, await readJson(request)));
   if (method === "GET" && path === "/v1/cards/next") return nextCard(call);
   const card = /^\/v1\/cards\/([1-9][0-9]*)\/(delivered|failed|answer|resolve)$/.exec(path);
-  if (method === "POST" && card) return cardAction(call, Number(card[1]), card[2]);
+  if (method === "POST" && card) return cardAction(call, idOf(card[1]), card[2]);
   const ruleControl = /^\/v1\/rules\/([^/]+)\/(pause|resume|run|replay)$/.exec(path);
   if (method === "POST" && ruleControl) return control(call, ruleControl[1], ruleControl[2]);
   if (method === "GET" && path === "/v1/runs") {

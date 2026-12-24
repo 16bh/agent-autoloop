@@ -15,7 +15,8 @@
 // reason limit counts characters, not UTF-16 code units; a claim id limit also counts characters, not UTF-16 code units;
 // a delivery report accepts a version or ref the card schema refuses, or a failure without a reason; a failure whose reason is
 // long is refused, so the hub never learns of it. Invalid UTF-8 is silently changed into replacement characters before JSON
-// validation and stored as different input.
+// validation and stored as different input. A route id beyond JavaScript's safe integer range is rounded and can address a
+// different event, run or card.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -418,6 +419,18 @@ test("a card delivery report checks its ref and failed error against the schema"
   assert.equal(long.status, 200);
   const kept = one<{ error: string }>("SELECT error FROM deliveries WHERE card_id = ? AND channel = 'chat'", [id])!;
   assert.equal(kept.error, "😀".repeat(300));
+});
+
+test("event, run and card route ids must be positive safe integers", async () => {
+  // The second is read as Infinity.
+  for (const huge of [String(Number.MAX_SAFE_INTEGER + 1), "9".repeat(400)]) {
+    assert.equal((await call(`/v1/events/${huge}`, { key: keys.app })).status, 400);
+    assert.equal((await call(`/v1/runs/${huge}/why`, { key: keys.owner })).status, 400);
+    assert.equal(
+      (await call(`/v1/cards/${huge}/delivered`, { key: keys.chat, body: { version: 1, ref: "x" } })).status,
+      400,
+    );
+  }
 });
 
 const form = (path: string, fields: string) =>
