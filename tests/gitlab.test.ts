@@ -39,8 +39,7 @@ test("gitlab: a merge request event carries its action, subject and words", () =
   assert.equal(event.link, "https://gitlab.com/org/proj/merge_requests/42");
   assert.equal(event.id, "evt-12345");
 
-  // The same cap as GitHub's, with an emoji across it: units 199/200 for the summary and 3999/4000 for the detail,
-  // so a cut that lands on the first half would hand the agent a lone surrogate instead of a character.
+  // The same caps as GitHub's: emoji count as one published character, not two UTF-16 units.
   const long = `${"A".repeat(199)}😀${"A".repeat(3798)}😀keep the rest of this comment`;
   const [capped] = gitlab({
     headers: headers(),
@@ -57,9 +56,9 @@ test("gitlab: a merge request event carries its action, subject and words", () =
     }),
     secret,
   });
-  assert.equal(capped.summary, "A".repeat(199), "capped, and not through the emoji at the cut");
-  assert.equal(capped.detail.length, 3999, "capped, one unit short of the half character");
-  assert.ok(!/[\ud800-\udbff]$/.test(capped.detail), "not cut through a character");
+  assert.equal(capped.summary, `${"A".repeat(199)}😀`);
+  assert.equal([...capped.detail].length, 4000);
+  assert.ok(capped.detail.endsWith("k"));
 });
 
 test("gitlab: a push has no number in its subject", () => {
