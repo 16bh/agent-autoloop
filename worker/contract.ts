@@ -129,6 +129,17 @@ export function fit(text: string, limit: number) {
   return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
 }
 
+/** Encode a web address within its wire limit without cutting through one character's percent escapes. */
+export function fitLink(link: string, limit = 500) {
+  let fitted = "";
+  for (const character of link) {
+    const encoded = encodeURI(character);
+    if (fitted.length + encoded.length > limit) break;
+    fitted += encoded;
+  }
+  return fitted;
+}
+
 /** A name kept within the room an event leaves it, such as a repository in a subject or a type. One that fits stays as it
  * is; a longer one is cut and ends in a hash of the whole name, so names that start alike stay apart. */
 export function shortName(name: string, room: number) {

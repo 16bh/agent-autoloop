@@ -2,7 +2,8 @@
 // delivery counts twice; a later event on the same merge request is dropped as a duplicate of an earlier one;
 // comments on different issues or merge requests collapse into the same repository-wide subject; a description or title
 // long enough to be capped is cut through the middle of a character, so its last glyph reaches the agent as garbage; a
-// project path long enough to be cut puts different merge requests, or sibling projects, under one subject.
+// project path long enough to be cut puts different merge requests, or sibling projects, under one subject; a long
+// non-ASCII link is capped in the middle of one character's percent escapes and no longer opens as a valid URI.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gitlab from "../plugins/gitlab/source.ts";
@@ -71,6 +72,19 @@ test("gitlab: a push has no number in its subject", () => {
   assert.equal(event.type, "push");
   assert.equal(event.subject, "org/proj");
   assert.equal(event.summary, "Add a thing");
+});
+
+test("gitlab: a capped non-ASCII link ends before a whole encoded character", () => {
+  const url = `https://example.test/${"a".repeat(477)}中`;
+  const body = JSON.stringify({
+    object_kind: "merge_request",
+    object_attributes: { iid: 42, action: "open", title: "Words", url },
+    project: { path_with_namespace: "org/proj" },
+  });
+  const [event] = gitlab({ headers: headers(), body, secret });
+  assert.equal(event.link.length, 498);
+  assert.doesNotThrow(() => decodeURI(event.link));
+  assert.ok(encodeURI(url).startsWith(event.link));
 });
 
 test("gitlab: comments keep the subject of their issue or merge request", () => {

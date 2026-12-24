@@ -1,6 +1,7 @@
 // GitHub comments longer than the summary are lost when the event detail carries the old issue body instead of the comment.
 // A repository name long enough to be cut puts different pull requests under one subject, cut through their numbers.
 // A comment long enough to be capped is cut through the middle of a character, so its last glyph reaches the agent as garbage.
+// A long non-ASCII link is capped in the middle of one character's percent escapes and no longer opens as a valid URI.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
@@ -78,6 +79,28 @@ test("github: a pull request review carries the reviewer's words and link", () =
   assert.equal(event.summary, "Please handle the empty widget before merging.");
   assert.equal(event.detail, "Please handle the empty widget before merging.");
   assert.equal(event.link, "https://github.com/example/widgets/pull/42#pullrequestreview-1");
+});
+
+test("github: a capped non-ASCII link ends before a whole encoded character", () => {
+  const url = `https://example.test/${"a".repeat(477)}中`;
+  const body = JSON.stringify({
+    action: "opened",
+    repository: { full_name: "example/widgets" },
+    issue: { number: 42, title: "Words", html_url: url },
+  });
+  const signature = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+  const [event] = github({
+    headers: {
+      "x-hub-signature-256": signature,
+      "x-github-event": "issues",
+      "x-github-delivery": "delivery-link",
+    },
+    body,
+    secret,
+  });
+  assert.equal(event.link.length, 498);
+  assert.doesNotThrow(() => decodeURI(event.link));
+  assert.ok(encodeURI(url).startsWith(event.link));
 });
 
 test("github: a long repository name keeps each pull request's number whole and apart", () => {
