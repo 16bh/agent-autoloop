@@ -216,6 +216,9 @@ async function cardAction(call: Call, id: number, action: string) {
     return json(act(call, "answer", id, { choice: given?.choice, text: given?.text, ...who }));
   }
   if (!Number.isSafeInteger(given?.version) || given.version < 1) throw new InputError("要说明是哪个版本");
+  const allowed = action === "delivered" ? ["version", "ref"] : ["version", "error"];
+  const unknown = Object.keys(given).filter((field) => !allowed.includes(field));
+  if (unknown.length) throw new InputError(`不认识的字段：${unknown.join("、")}`);
   if (action === "delivered") {
     const ref = given.ref ?? null;
     if (ref !== null && (typeof ref !== "string" || [...ref].length > 500)) {
