@@ -14,7 +14,8 @@
 // round goes to a channel or shows on its link page; an empty or malformed choice selects an option; a resolve's
 // reason limit counts characters, not UTF-16 code units; a claim id limit also counts characters, not UTF-16 code units;
 // a delivery report accepts a version or ref the card schema refuses, or a failure without a reason; a failure whose reason is
-// long is refused, so the hub never learns of it.
+// long is refused, so the hub never learns of it. Invalid UTF-8 is silently changed into replacement characters before JSON
+// validation and stored as different input.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -69,7 +70,7 @@ after(() => {
 type Options = {
   key?: string;
   body?: unknown;
-  raw?: string;
+  raw?: BodyInit;
   method?: string;
   headers?: Record<string, string>;
   redirect?: RequestRedirect;
@@ -114,6 +115,27 @@ test("each door takes its own kind of key and no other", async () => {
 
 test("a bad body is refused", async () => {
   assert.equal((await call("/v1/events", { key: keys.app, raw: "{not json" })).status, 400);
+  const before = all("SELECT id FROM events").length;
+  // A character missing its second byte, a second byte on its own, and a character cut off by the end of the body.
+  for (const [bytes, end] of [
+    [[0xc3], '","type":"feedback.new"}'],
+    [[0x80], '","type":"feedback.new"}'],
+    [[0xe4, 0xb8], ""],
+  ] as const) {
+    const invalid = Buffer.concat([Buffer.from('{"id":"'), Buffer.from(bytes), Buffer.from(end)]);
+    assert.equal((await call("/v1/events", { key: keys.app, raw: invalid })).status, 400);
+  }
+  const marked = `\ufeff${JSON.stringify({ id: "marked", type: "feedback.new" })}`;
+  assert.equal(
+    (await call("/v1/events", { key: keys.app, raw: marked })).status,
+    400,
+    "a byte order mark isn't dropped",
+  );
+  assert.equal(
+    all("SELECT id FROM events").length,
+    before,
+    "invalid bytes are not stored under replacement characters",
+  );
   assert.equal(
     (
       await call("/v1/events", {
