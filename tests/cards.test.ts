@@ -102,6 +102,27 @@ test("the same question isn't asked twice while it's open, and can be asked agai
   assert.equal(all("SELECT id FROM cards").length, 3);
 });
 
+test("an empty optional key falls back to the card's words instead of merging different questions", () => {
+  for (const key of ["", "   "]) {
+    clean();
+    ingest("app", note(1), at(0));
+    const job = claim("w1", at(0))!;
+    finish(
+      job.run,
+      job.token,
+      {
+        outcome: "done",
+        ask: [
+          { ...question, key, title: "要不要删旧表" },
+          { ...question, key, title: "要不要归档日志" },
+        ],
+      },
+      at(1),
+    );
+    assert.equal(all("SELECT id FROM cards").length, 2, JSON.stringify(key));
+  }
+});
+
 test("an answer wakes the thread that asked, in its session, with what it left for itself; the card then shows what was done", () => {
   clean();
   const { id } = asked(1);

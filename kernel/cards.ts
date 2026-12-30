@@ -12,7 +12,8 @@ const RESEND_AT = [0, 1, 3, 7, 15, 25, 35, 45, 55];
 /** The last resend and the minute it holds the card: after this a channel has given up. */
 const RESEND_WINDOW = 57 * MINUTE;
 
-export const matterOf = (card: Row) => card.key ?? digest(`${card.title}\n${card.text}`).slice(0, 32);
+export const matterOf = (card: Row) =>
+  card.key && card.key.trim() ? card.key : digest(`${card.title}\n${card.text}`).slice(0, 32);
 
 export function requireCard(draft: Draft, id: number) {
   const card = draft.view.get("cards", id);
