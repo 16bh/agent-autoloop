@@ -9,6 +9,7 @@ import { createIO, gh, isGitHubHiccup, type DeliveryOptions } from "./github.ts"
 import {
   ChecksStillRunning,
   deliver,
+  DeliveryConflict,
   DeliveryRefusal,
   DeliverySuperseded,
   disableAuto,
@@ -206,6 +207,20 @@ export async function run(repo: string, context: Context, testLocalHealth = fals
       if (error instanceof ChecksStillRunning)
         return `${STILL_RUNNING}\n${receiptBlock({ later: [waitHandoff(timers, error.head, Date.now(), io)] })}`;
       const pr = await io.api(`pulls/${number}`);
+      if (error instanceof DeliveryConflict) {
+        if (pr.head.sha !== error.head || pr.state !== "open" || !hasLabel(pr, "deliver"))
+          return "没事可做：交付请求已更新或撤回";
+        if (pr.auto_merge) await disableAuto(number, io);
+        await status(io, pr.head.sha, "delivery", "failure", error.message);
+        // Keep the label so a pushed resolution creates a new event. Retrying this same head cannot resolve it.
+        const notice = {
+          key: `conflict-${number}-${pr.head.sha.slice(0, 12)}`,
+          title: "交付遇到合并冲突",
+          fyi: true,
+          text: `https://github.com/${repo}/pull/${number} 与 main 有冲突。请解决冲突并推送新提交，保留 deliver 标签，下一次轮询会重新交付。`,
+        };
+        return `交付退回：${error.message}\n${receiptBlock({ notice: [notice] })}`;
+      }
       if (pr.auto_merge) await disableAuto(number, io);
       await status(io, pr.head.sha, "delivery", "failure", (error as Error).message);
       throw error;

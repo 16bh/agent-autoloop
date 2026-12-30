@@ -436,6 +436,27 @@ const delivering = (pr: object) => ({
   [settingsPath]: settingsFile,
   [`repos/example/app/compare/${live}...${code}`]: { status: "ahead" },
 });
+test("without a notify command, a merge conflict returns instructions once per head without retrying", async () => {
+  startOver();
+  const conflict = { ...openPr, mergeable: false };
+  answers(delivering(conflict));
+  const result = readMessage(await run("example/app", about(8), true));
+  assert.equal(result.outcome, "done");
+  assert.equal(lastStatus("delivery").state, "failure");
+  const [notice] = (result.receipt as any).notice;
+  assert.equal(notice.key, `conflict-8-${code.slice(0, 12)}`);
+  assert.match(notice.text, /https:\/\/github.com\/example\/app\/pull\/8/);
+  assert.match(notice.text, /推送.*deliver/);
+  assert.doesNotMatch(readFileSync(calls, "utf8"), /pr edit|pr merge/);
+
+  const changed = { ...conflict, routes: { "repos/example/app/pulls/8": { ...openPr, head: { sha: live } } } };
+  startOver();
+  answers(delivering(changed));
+  const stale = readMessage(await run("example/app", about(8), true));
+  assert.equal(stale.receipt, undefined);
+  assert.doesNotMatch(readFileSync(calls, "utf8"), new RegExp("statuses/" + live));
+});
+
 test("a closed unmerged handoff records failure before clearing its queue labels", async () => {
   startOver();
   answers({ ...delivering({ ...openPr, state: "closed" }), edit: {} });

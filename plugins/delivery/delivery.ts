@@ -64,6 +64,8 @@ export class DeliveryRefusal extends Error {
   }
 }
 
+export class DeliveryConflict extends DeliveryRefusal {}
+
 export class DeliverySuperseded extends Error {}
 
 /** GitHub has the full check and it is going: only GitHub's own time limits end it, so outlasting a round isn't a failure. */
@@ -163,7 +165,7 @@ async function synced(number: number, head: string, base: string, io: DeliveryIO
 
 function ensureConflictFree(pr: any, head: string) {
   if (pr.mergeable === false || pr.mergeable_state === "dirty")
-    throw new DeliveryRefusal("改动与 main 有合并冲突，请先解决后重新交付。", head);
+    throw new DeliveryConflict("改动与 main 有合并冲突，请先解决后重新交付。", head);
 }
 
 function ensureOpen(pr: any, head: string, changed: string) {
