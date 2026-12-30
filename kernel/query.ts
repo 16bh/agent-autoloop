@@ -219,6 +219,7 @@ export function jobOf(view: View, run: Row, env: Environment): Job {
     rule: { name, cwd, skill, prompt, title, emits, doneRequiresReceipt },
     agent: { ...agent, id: run.agent },
     session: run.session ?? run.resume,
+    ...(run.busy_session && { sessionBusy: true }),
     askFirst: rules.askFirst,
     context: {
       events: events.map(({ key: id, source, type, subject, summary, detail, link, received_at: receivedAt, hops }) => {

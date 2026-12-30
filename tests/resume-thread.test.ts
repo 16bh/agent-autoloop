@@ -329,3 +329,40 @@ test("a round the owner stopped starts its thread over too", () => {
   assert.equal(it.round("U").session, "T");
   it.check();
 });
+
+test("a blocked resume notifies once, never retries, and keeps the target for the next event", () => {
+  const it = hub();
+  it.round("original");
+  it.message();
+  const job = it.claim();
+  const result = { outcome: "cancelled", session: "original", error: "原会话被占用", summary: "严格续接阻塞" };
+  it.act("finish", job.run, job.token, result);
+  it.act("finish", job.run, job.token, result);
+  assert.equal(it.run(job.run).state, "cancelled");
+  assert.equal(it.cards().length, 1);
+  assert.match(it.cards()[0].text, /原会话被占用/);
+  it.pass(90);
+  assert.equal(it.claim(), null);
+  it.message();
+  assert.equal(it.claim().session, "original");
+  it.check();
+});
+
+test("a busy session is withheld, but strict workers can distinguish it from a first run", () => {
+  const it = hub();
+  it.round("S");
+  it.message();
+  const lost = it.claim();
+  it.loseTrack();
+  it.message();
+  const held = it.claim();
+  assert.equal(held.session, null);
+  assert.equal(held.sessionBusy, true);
+  it.act("finish", held.run, held.token, { outcome: "cancelled", error: "会话仍在使用" });
+  it.act("finish", lost.run, lost.token, { outcome: "done", session: "S" });
+  it.message();
+  const next = it.claim();
+  assert.equal(next.session, "S");
+  assert.equal(next.sessionBusy, undefined);
+  it.check();
+});

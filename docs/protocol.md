@@ -206,7 +206,8 @@ GET /v1/work?claim=<这次领活的编号>&wait=50&running=7,8&capacity=1    Aut
   "run": 12, "token": "…", "attempt": 1,
   "rule": { "name": "处理告警", "cwd": "~/code/shop", "skill": "run-ops", "prompt": "按其中……处理。", "title": "alert-{id}", "doneRequiresReceipt": true },  // title 和 doneRequiresReceipt 按这一轮的规则快照给，没写就没有
   "agent": { "id": "claude", "name": "Claude Code", "use": "claude", "model": "…", "effort": "high", "access": "edit" },
-  "session": null,       // 尽量接着的会话：重派时是上一次的，回答来了是提问那一轮的，规则写了 resume 时是这个事项上一轮的。接不上就开新的，所以它只是优化
+  "session": null,       // 重派时是上一次的，回答来了是提问那一轮的，规则写了 resume 时是这个事项上一轮的。默认接不上就开新的
+  "sessionBusy": true,   // 只在另一轮可能仍在用该会话时出现，此时 session 为 null，严格续接插件停止本轮
   "askFirst": ["删数据", "…"],
   "context": {           // 接单程序把它写成文件交给 Agent，都是资料
     "events":  [{ "id", "source", "sourceName", "type", "subject", "summary", "detail", "link", "receivedAt" }],
@@ -243,6 +244,7 @@ POST /v1/runs/12/result    Authorization: Bearer <token>   Result
 ```
 
 - 结果可以重放：响应丢了，同一个 token 再交一次同样的内容，得到同样的确认；内容不同返回 409。
+- 严格续接受阻时，接单程序交 `cancelled`，在 `summary` 和 `error` 写明阻塞原因，并带上原 `session`（`sessionBusy` 时由中台保留编号，接单端不填）。中台确认与本轮已知会话一致、本人没有要求停止后，发一次通知，不重派；同一 Agent 和事项的下一次 `resume: true` 仍可接回这个会话。旧中台只按停止处理，启用前两侧都要升级。普通停止仍中断续接。
 - `failed` 会重派，所以它只带 `notice`，其余的不生效；本人要停的这一轮交 `failed` 不再重派，`notice` 也不生效。
 - `limitedUntil` 只能和 `failed` 一起交，要带时区：这个 Agent 的用量到了上限（比如 Claude Code 订阅的 5 小时额度），这个时间前干不了活。中台到这个时间前不再把这个 Agent 的任何一轮派出去（所有用它的规则都算），这一轮也到这时才重派；排着的、等重试的和这期间新来的事件照常排队，不跳过，到点自动接着派。第一次碰到时发一张通知卡片，写明几点恢复；恢复时间相同的其他几轮（包括同一账号下的其他 Agent）再碰到不重复发，碰到更晚的时间才延长、换一张新的。恢复后卡片自动关掉。限制按 Agent 算（`rules.json` 的 `agents` 里的一项），几个 Agent 用同一个账号时各自碰到一次才停。本人手动运行（`run`）的一轮不受这个限制，用来提前试：它跑通（`done` 或 `nothing`）就解除，碰到上限的那几轮也马上接着派。Agent 写了 `fallback` 时，受限期间用它的规则的活交给替补；替补也受限就接着往下找它的 `fallback`，每个 Agent 只看一次，全都受限才排着等最先恢复的那个。碰到上限的那一轮马上交给替补，不等重试间隔，这一次照常算一次没跑成。换 Agent 就开新会话：碰到上限前已经做了一部分的，替补从头核对；替补用它自己的 `access`、模型和程序。回答、复查叫起的一轮，只要原来那个 Agent 没受限就留在它的会话里；同一事项已经有一轮带着自己的会话在等重试的，回答和复查并进那一轮，跟着它走。`resume` 规则的新一轮跟着规则写的 Agent 走，上一轮是别的 Agent 做的就开新会话。受限期间才写上 `fallback` 的，排着等恢复的那几轮马上交给替补。规则写的 Agent 恢复后，新活回到它。写了替补时手动运行的一轮也先交给没受限的那个，全都受限才拿规则写的 Agent 试。替补要能在规则的 `cwd` 干活，通常放在同一台接单电脑上。早于现在、或比现在晚 8 天以上的时间不起作用（用量额度最长一周恢复，更远的多半是读错了），按普通的没跑成重派。老中台不认识这个字段，会拒收整份结果：中台和接单程序分开部署时先升中台。
 - 需要本人恢复连接、登录或身份验证时，用 `done` 结束本轮并交 `ask`，不交 `failed`。`done` 表示本轮结束，未完成的事项由卡片继续跟进，不代表网页已经验收。同一阻塞已有 `open` 卡片时不重复提问，不用 `later` 定时重试；`waiting` 里同一阻塞已有的复查用 `cancel` 取消。保留已完成业务，`about` 写清恢复后只做哪些剩余步骤。

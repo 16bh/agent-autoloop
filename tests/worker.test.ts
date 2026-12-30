@@ -1410,3 +1410,26 @@ for (const use of ["codex", "claude"]) {
     }
   });
 }
+
+test("a locked strict launch submits once without switching threads or queuing; ordinary resume still falls back", async () => {
+  const session = "01234567-1234-4567-8901-012345678901";
+  for (const use of ["codex-strict", "codex"]) {
+    const hub = fakeHub();
+    const program = join(folder, "lock-" + use);
+    writeFileSync(
+      program,
+      `#!/bin/sh
+echo "$1 $2" >> "$0.calls"
+echo "thread/resume failed: thread ${session} already has an active writer (code -32600)" >&2
+exit 1
+`,
+      { mode: 0o700 },
+    );
+    const given = job({ use, session });
+    hub.jobs.push({ ...given, agent: { ...given.agent, program } });
+    await until(worker(hub), () => hub.results.length === 1);
+    const strict = use === "codex-strict";
+    assert.equal(hub.results[0].outcome, strict ? "cancelled" : "failed");
+    assert.equal(readFileSync(program + ".calls", "utf8"), strict ? "exec resume\n" : "exec resume\nexec --json\n");
+  }
+});

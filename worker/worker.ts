@@ -75,6 +75,8 @@ export function createWorker({
 
   /** Starts a turn of the agent: a process that outlives this one, leaving its output and exit code in files. */
   function launch(entry: Entry, adapter: Adapter, prompt: string) {
+    if (adapter.strictResume && entry.job.sessionBusy && entry.turn === 0)
+      return blockResume(entry, "另一轮可能仍在占用原会话");
     processes.forget(entry);
     entry.turn += 1;
     entry.launchedAt = now();
@@ -84,7 +86,13 @@ export function createWorker({
     delete entry.stopping;
     delete entry.why;
     save(entry);
-    processes.start(entry, adapter, prompt);
+    try {
+      processes.start(entry, adapter, prompt);
+    } catch (error) {
+      if (adapter.strictResume && entry.resume !== null)
+        return blockResume(entry, "无法启动原会话，请检查工作目录、启动程序和会话编号");
+      throw error;
+    }
     save(entry);
     log(`run ${entry.run} (${entry.job.rule.name}) turn ${entry.turn} started, pid ${entry.pid}`);
   }
@@ -92,6 +100,17 @@ export function createWorker({
   function endWith(entry: Entry, result: Result) {
     entry.result = result;
     save(entry);
+  }
+
+  function blockResume(entry: Entry, reason: string) {
+    const error = fit(`严格续接已停下，未改开会话或排队。请先核实原会话再决定是否重新触发。原因：${reason}`, 500);
+    endWith(entry, {
+      outcome: "cancelled",
+      ...(entry.resume && { session: entry.resume }),
+      summary: error,
+      error,
+      ...(entry.usage && { usage: entry.usage }),
+    });
   }
 
   function writeContext(entry: Entry) {
@@ -167,6 +186,7 @@ export function createWorker({
    * it in would take the old one's place, so the retry would start over in a new one.
    */
   function madeUp(entry: Entry, adapter: Adapter, seen: Reading) {
+    if (adapter.strictResume) return entry.resume ?? undefined;
     return adapter.link && (!entry.triedFresh || seen.started) ? entry.session : undefined;
   }
 
@@ -175,6 +195,14 @@ export function createWorker({
     // Ignore the exit code only when we stopped a finished turn. It can still fail on its own during the grace period.
     const exit = entry.why === "finished" ? 0 : code;
     const seen = read(entry, adapter, exit);
+    if (adapter.strictResume && entry.resume !== null && entry.why === "cancel")
+      return endWith(entry, { outcome: "cancelled", summary: "已停止", session: entry.resume });
+    if (adapter.strictResume && entry.resume !== null) {
+      if (entry.why === "timeout") return blockResume(entry, `超过 ${entry.job.agent.timeout ?? TIMEOUT_MINUTES} 分钟`);
+      if (exit === null) return blockResume(entry, "进程退出状态不明");
+      if (exit !== 0 || seen.session !== entry.resume || seen.error !== undefined || !seen.text?.trim())
+        return blockResume(entry, seen.error || "无法确认原会话及本轮结果");
+    }
     entry.usage = addUsage(addUsage(entry.usage, seen.usage), sessionRise(entry, seen));
     const session = seen.session ?? (entry.turn > 0 ? madeUp(entry, adapter, seen) : undefined);
     if (seen.session) entry.session = seen.session;
@@ -274,6 +302,11 @@ export function createWorker({
         // The forced kill is the last thing that can be done to it, and whether it worked can't be seen.
         if (!overdue) return;
         // A turn that was over, or a timeout, ends on what it said: `failed` there is tried again, redoing work done.
+        // A blocked resume ends without a retry only once the process group is known to be gone.
+        if (adapter.strictResume && entry.resume !== null && entry.why !== "cancel") {
+          sayOnce(`run ${entry.run}: strict resume waiting for confirmation the process group stopped`);
+          return;
+        }
         if (entry.why !== "cancel") return conclude(entry, adapter, exitCode(), true);
         // Reporting `cancelled` would release the item while a process may still be in it, which the protocol forbids
         // (docs/protocol.md: 确认组内没有活进程后才交 cancelled). A cancelled run's `failed` isn't tried again.
@@ -292,7 +325,8 @@ export function createWorker({
     if (looking === null && !blind) log(`couldn't inspect processes; runs count as going until they end or time out`);
     blind = looking === null;
     const seen = read(entry, adapter, null);
-    // Kept as soon as it's read: if the end can't be read, the one made up at launch may be nothing its CLI knows of.
+    // A resumed CLI may announce a different thread before it exits. Never publish that as the new target.
+    if (adapter.strictResume && entry.resume !== null && seen.session !== entry.resume) delete seen.session;
     if (seen.session && seen.session !== entry.session) {
       entry.session = seen.session;
       save(entry);

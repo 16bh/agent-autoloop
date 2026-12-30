@@ -65,16 +65,20 @@ export function assignQueued(draft: Draft, run: Row) {
 function settleSession(draft: Draft, run: Row) {
   const rule = ruleNamed(draft, run.rule);
   const thread = { rule: run.rule, lane: run.lane };
+  // Re-evaluate a previous claim's exclusion on every new claim, including after an agent change.
+  if (run.busy_session) put(draft, "runs", run.id, { busy_session: null });
   const carried = run.session ?? run.resume;
   let session = carried;
   if (!session && rule?.resume) {
     const [last] = rows(draft.view, "runs", { ...thread, state: ["done", "nothing", "cancelled"] }, 1, true);
+    // A blocked resume keeps its target. Other stops still break the chain.
     if (last?.state !== "cancelled" && last?.agent === run.agent) session = last.session;
+    else if (last?.resume_blocked && last.agent === run.agent) session = last.session;
   }
   if (!session) return;
   const going = rows(draft.view, "runs", { ...thread, state: ["claimed", "unknown"] });
   if (going.some((other) => (other.session ?? other.resume) === session)) {
-    put(draft, "runs", run.id, nulls("session", "resume"));
+    put(draft, "runs", run.id, { ...nulls("session", "resume"), busy_session: session });
   } else if (session !== carried) put(draft, "runs", run.id, { resume: session });
 }
 
@@ -437,8 +441,16 @@ function finish(draft: Draft, id: number, token: string, given: unknown) {
     : run.usage;
   put(draft, "runs", id, { last_issued: run.issued, last_result: hash, issued: null, session, usage });
   let rejected: Rejected[] = [];
-  // Told to stop, one that failed first has stopped all the same: trying again would start what the owner ended.
-  if (result.outcome === "cancelled" || (result.outcome === "failed" && run.cancel_at)) {
+  if (
+    result.outcome === "cancelled" &&
+    !run.cancel_at &&
+    result.error?.trim() &&
+    ((result.session && session === (run.session ?? run.resume)) || (!result.session && run.busy_session))
+  ) {
+    // A refused resume never authorizes a fresh start, even on the next event. Old hubs still stop on cancelled.
+    put(draft, "runs", id, { session: session ?? run.busy_session, error: result.error, resume_blocked: 1 });
+    stopRun(draft, run, "blocked", result.summary || "续接已停下", result.error);
+  } else if (result.outcome === "cancelled" || (result.outcome === "failed" && run.cancel_at)) {
     // A failure here is the worker saying it couldn't see the stop finish: that, not "stopped", is what happened.
     const error = result.outcome === "failed" ? result.error?.trim().replace(/[。.]+$/, "") : undefined;
     cancelRun(draft, run, "已停止", { summary: result.summary ?? "", ...(error ? { error } : {}), cancel_at: null });

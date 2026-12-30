@@ -44,6 +44,8 @@ export type Reading = {
   started?: boolean;
 };
 export type Adapter = {
+  /** A supplied resume target is mandatory. A blocked launch must never be replayed in a fresh session. */
+  strictResume?: boolean;
   /** Its command line for this turn. */
   command(turn: Turn): string[];
   /** What its output says so far. `code` is null while it's still running or when it died without saying. */

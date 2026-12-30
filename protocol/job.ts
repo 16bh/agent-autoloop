@@ -17,6 +17,8 @@ export type Job = {
     timeout?: number;
   };
   session: string | null;
+  /** Another run may still own the session. The id stays on the hub. */
+  sessionBusy?: boolean;
   askFirst: string[];
   context: {
     events: {
