@@ -423,7 +423,9 @@ export async function reviewDelivery(
       promptCheck = { recheck: true, record: latestRound.text, since: !!since };
     }
     // A covered policy only reviews genuinely new changes, including on a clean rebase.
-    if (!diff?.needsReview) return [];
+    if (!diff?.paths.length) return [];
+    const requiredDeletion = reviewOnlyLabel || (!byAgent && (contentMode ? highRisk : diff.mustReview));
+    if (!diff.needsReview && !requiredDeletion) return [];
     outstanding = diff;
   } else if (latestRound?.actionable) {
     // Policy/reviewer upgraded or branch rewound: fresh full review with prior actionable findings in context.

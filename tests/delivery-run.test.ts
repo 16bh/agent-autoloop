@@ -436,7 +436,7 @@ const delivering = (pr: object) => ({
   [settingsPath]: settingsFile,
   [`repos/example/app/compare/${live}...${code}`]: { status: "ahead" },
 });
-test("without a notify command, a merge conflict returns instructions once per head without retrying", async () => {
+test("without a notify command, a merge conflict returns instructions for the current head without retrying", async () => {
   startOver();
   const conflict = { ...openPr, mergeable: false };
   answers(delivering(conflict));

@@ -1,4 +1,5 @@
 // Failure modes: a directory name forces review of a harmless edit, changes outside the directory go unseen,
+// a clean round hides a required review of later prose deletions,
 // a missing or broken local classifier grants exemptions, or an exemption bypasses the declared agent or review label.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -248,4 +249,43 @@ test("agent routing verifies fixes but never runs risk classifiers or automatic 
   for (const agent of ["builder", "other"]) assert.deepEqual(await check(replayed, agent), missing);
   file("other.ts", "actual fix");
   assert.deepEqual(await check(commit(), "builder"), { exempt: "builder" });
+});
+
+test("a clean review cannot cover a later required deletion of internal prose", async (t) => {
+  const { root, repo, main, file, commit } = setup(t);
+  file("other.ts", "already reviewed");
+  const first = commit();
+  const policy = sharedPolicy({
+    trusted_submitters: [42],
+    reviewers: { audit: { model: "m", effort: "high" } },
+    agents: { builder: [] },
+    default: ["audit"],
+  });
+  const base = ledger("");
+  const body = base.append(renderRound(base, "audit/m", ["high"], first, []));
+  const proof = ledger(body).rounds[0].digest;
+  const check = (sha: string, required: boolean, xhigh: string[]) =>
+    reviewDelivery(
+      join(repo, ".git"),
+      root,
+      main,
+      { number: 7, head: { sha }, body, labels: required ? [{ name: "deliver-review" }] : [] },
+      { ...config, review: { ...config.review, xhigh } },
+      {
+        api: async () => assert.fail("no writes during verification"),
+        reviewerId: () => 42,
+        policy,
+        verifyOnly: true,
+        statuses: (h) =>
+          h === first
+            ? [{ context: "delivery-round/7/1", state: "success", description: proof, creator: { id: 42 } }]
+            : [],
+      },
+    );
+  rmSync(join(repo, "docs.md"));
+  const head = commit();
+  assert.deepEqual(await check(first, true, []), []);
+  assert.deepEqual(await check(head, false, []), []);
+  assert.deepEqual(await check(head, true, []), { changed: true });
+  assert.deepEqual(await check(head, false, ["docs.md"]), { changed: true });
 });
