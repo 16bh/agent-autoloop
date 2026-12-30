@@ -8,7 +8,8 @@
 // already past; the offline card stays open on the way back, or the run in hand isn't renewed by
 // the same ask that brings the worker back; a held-back ask also holds back a claim or a cancel; someone else's run, or a
 // run past holding, makes every ask a write or gets stamped; a clock set back leaves a stamp in the future that nothing
-// corrects; holding back depends on anything but the time given, or the log no longer replays to the view.
+// corrects; a pause with no end, or a timer that already went off, is a deadline the clock keeps waiting for; holding back
+// depends on anything but the time given, or the log no longer replays to the view.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -207,6 +208,42 @@ test("a run's lease deadline is set only while its worker is near enough to reac
   hub.act("heartbeat", "w1", []);
   // The lease moment is already gone by — a hub that slept past it owes the deadline now, not a moment in the past.
   assert.equal(lease()!.at, hub.now);
+});
+
+test("a pause with no end, or a timer that already went off, is no moment the clock is waiting for", () => {
+  const hub = new Hub();
+  const run = inHand(hub, 1);
+  const { token } = hub.act("claimNext", "w1", "claim-1");
+  const rule = hub.view.get("runs", run)!.rule;
+  const pauses = () => rows(hub.view, "due").filter((due) => due.kind === "pause");
+  hub.act("pauseRule", rule, "owner", {});
+  assert.equal(hub.view.get("pauses", rule)!.until, null);
+  assert.deepEqual(pauses(), [], "a pause with no end");
+  hub.act("pauseRule", rule, "owner", { until: new Date(at(3)).toISOString() });
+  assert.deepEqual(
+    pauses().map((due) => [due.key, due.at]),
+    [[rule, at(3)]],
+    "a pause with an end is a moment the clock waits for",
+  );
+  hub.act("resumeRule", rule);
+
+  hub.act("finish", run, token, {
+    outcome: "done",
+    summary: "约了复查",
+    later: [{ key: "recheck", at: new Date(at(2)).toISOString(), about: "核对一下" }],
+  });
+  const [timer] = rows(hub.view, "timers");
+  assert.equal(timer.event_id, null);
+  const laters = () => rows(hub.view, "due").filter((due) => due.kind === "later");
+  assert.deepEqual(
+    laters().map((due) => [due.key, due.at]),
+    [[String(timer.id), at(2)]],
+    "a timer waiting to go off is a moment the clock waits for",
+  );
+  hub.now = at(2);
+  hub.act("tick");
+  assert.notEqual(hub.view.get("timers", timer.id)!.event_id, null, "the timer went off");
+  assert.deepEqual(laters(), [], "a timer that already went off");
 });
 
 test("a sweep acts strictly after the lease and offline limits, even before the rounded alarm", () => {
