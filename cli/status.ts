@@ -305,10 +305,10 @@ export function render(state: any, { color, columns }: { color: boolean; columns
     // What `tell` says is closed as soon as it's made, so this is where it's read; one line keeps the list a list.
     else if (card.kind === "notice" && card.text) parts.push([unlinked(card.text), dim]);
     if (!parts.length) continue;
-    const plain = parts.map(([text]) => text.replace(/\s*\n\s*/g, " ")).join(" → ");
+    const flat: [string, Style][] = parts.map(([text, look]) => [text.replace(/\s*\n\s*/g, " "), look]);
+    const plain = flat.map(([text]) => text).join(" → ");
     const lines = wrap(plain, room - indent.length, card.kind === "notice" ? 1 : 2);
-    if (lines.length === 1 && lines[0] === plain)
-      say(indent + parts.map(([text, look]) => look(text)).join(dim(" → ")));
+    if (lines.length === 1 && lines[0] === plain) say(indent + flat.map(([text, look]) => look(text)).join(dim(" → ")));
     else for (const line of lines) say(indent + line);
   }
 

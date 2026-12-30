@@ -137,6 +137,44 @@ test("what waits for the owner comes first, then what's going on, then what only
   assert.doesNotMatch(text, /\]\(/, "a link shows as its words and its address, not markdown");
 });
 
+test("short multi-line recent card text collapses onto one indented line", () => {
+  const lines = render(
+    {
+      ...state,
+      recentCards: [
+        {
+          id: 6,
+          kind: "notice",
+          state: "closed",
+          title: "告诉你",
+          text: "第一行\n第二行\n第三行",
+          options: [],
+          choice: null,
+          answer: null,
+        },
+        {
+          id: 8,
+          kind: "ask",
+          state: "done",
+          title: "确认",
+          text: "",
+          options: ["好"],
+          choice: 0,
+          answer: "补充\n说明",
+          result: "已完成\n同步",
+        },
+      ],
+    },
+    { color: false, columns: 100 },
+  ).split("\n");
+  const start = lines.indexOf("最近的卡片");
+  const end = lines.indexOf("定时");
+  const body = lines.slice(start + 1, end).filter((line) => line.length > 0);
+  assert.equal(body.length, 4, body.join("\n"));
+  assert.match(body[1], /^ +第一行 第二行 第三行$/);
+  assert.match(body[3], /^ +你选了 好 → 你说：补充 说明 → 已完成 同步$/);
+});
+
 test("a hop-blocked event is separate from unrouted work and says how to continue it", () => {
   const text = render(state, { color: false, columns: 100 });
   const section = text.slice(text.indexOf("超过 8 层没有派发的事件"), text.indexOf("没有规则接的事件"));
