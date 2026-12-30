@@ -366,6 +366,15 @@ test("an internal document that turns executable is read like code, not as prose
   assert.match(p.changes(), /^# 正式代码\n\n[\s\S]*now a program/);
   assert.doesNotMatch(p.changes(), /# 说明文字/);
 });
+test("changing an internal document to binary content is reviewed, not treated as deleting text", async () => {
+  using p = project();
+  p.write("docs/a.md", "some prose\n");
+  const base = p.commit();
+  writeFileSync(join(p.repo, "docs/a.md"), Buffer.from([0, 1, 2, 3, 4, 5]));
+  const head = p.commit();
+  assert.deepEqual(await p.review(head, undefined, base), []);
+  assert.ok(p.reviewed());
+});
 test("the reviewer reads the branch's final change: code it wrote and took back, and what main brought, stay out", async () => {
   using p = project();
   p.git("switch", "-q", "-c", "topic", "main");

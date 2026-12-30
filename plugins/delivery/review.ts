@@ -95,11 +95,15 @@ function scope(bare: string, main: string, head: string, config: Settings, since
       return plain && matches(path, config.internal);
     });
   // Text taken out of the project's internal documents needs no reviewer. Text added to them does: prose that costs
-  // nothing to add only grows, and restates what the code, the tests and the pull request already say.
+  // nothing to add only grows, and restates what the code, the tests and the pull request already say. A binary diff
+  // has no line counts (`-`): it is a content change, not merely text taken out, so it needs review too.
   const addsText = () =>
     git(bare, "diff", ...DIFF, "--numstat", base, head, "--")
       .split("\n")
-      .some((line) => Number(line.split("\t")[0]) > 0);
+      .some((line) => {
+        const added = Number(line.split("\t")[0]);
+        return !Number.isFinite(added) || added > 0;
+      });
   return {
     base,
     paths,
