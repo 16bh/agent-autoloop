@@ -64,7 +64,7 @@ function titleOf({ rule, context }: Job) {
 const REQUIRED_RECEIPT =
   "这条规则报告完成时必须附回执。写明实际结果，在末尾的 agent-autoloop 代码块里列出要中台做的事。" +
   '确实做完且没有后续动作时，单独写 {"done":true}。空对象或全空列表无效。' +
-  "未完成且可安全重试时写“没跑成：原因”。需要本人处理或等待复查时按前面的约定提问或约复查。没事可做或没跑成时可以不附回执。";
+  "未完成且可安全重试时写“没跑成：原因”。需要本人处理或等待复查时按前面的约定提问或约复查。";
 
 export function promptFor(job: Job, contextFile: string) {
   const { rule, context, askFirst, session } = job;
@@ -111,7 +111,8 @@ export function promptFor(job: Job, contextFile: string) {
       "提交号、内部编号放括号里，不写“已通过”这种看不出内容的话。",
     "",
     rule.doneRequiresReceipt
-      ? REQUIRED_RECEIPT + "补写后仍缺有效回执会按失败重试。重试时先核对已有结果，避免重复操作。"
+      ? REQUIRED_RECEIPT +
+        "没事可做或没跑成时可以不附回执。补写后仍缺有效回执会按失败重试。重试时先核对已有结果，避免重复操作。"
       : "需要中台做事时，在最后一条消息的末尾附一个回执：" +
         "一个标记为 agent-autoloop 的代码块，里面是 JSON，用不到的字段不写；什么都不需要就不附。",
     "```agent-autoloop",
@@ -222,7 +223,13 @@ export function readMessage(said: string, doneRequiresReceipt = false): Message 
   const fields = receipt as Record<string, unknown>;
   const keys = Object.keys(fields);
   // Explicit completion is local to this worker. Never forward it or let it hide another, invalid field.
-  if (required && keys.length === 1 && keys[0] === "done" && fields.done === true) {
+  if (
+    doneRequiresReceipt &&
+    message.outcome !== "failed" &&
+    keys.length === 1 &&
+    keys[0] === "done" &&
+    fields.done === true
+  ) {
     return { ...message, receipt: {} };
   }
   const unknown = keys.find((name) => !RECEIPT_FIELDS.includes(name));

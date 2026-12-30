@@ -373,6 +373,12 @@ test("only a rule requiring a receipt accepts explicit completion without action
   assert.deepEqual(resultFrom(readMessage(said(receipt), true), {}), {
     result: { outcome: "done", summary: "已核对", ...receipt },
   });
+  const nothing = said({ done: true }, "没事可做：已核对");
+  assert.deepEqual(resultFrom(readMessage(nothing, true), {}), { result: { outcome: "nothing", summary: "已核对" } });
+  assert.ok(readMessage(nothing).problem);
+  assert.ok(readMessage(said({ done: true }, "没跑成：断网"), true).problem);
+  assert.ok(readMessage(said({ done: true, ask: [] }, "没事可做：已核对"), true).problem);
+  assert.doesNotMatch(repairPrompt("格式错误", true), /可以不附回执/);
   assert.deepEqual(readMessage("没事可做：已核对", true), { outcome: "nothing", summary: "已核对" });
   assert.deepEqual(readMessage("没跑成：断网", true), { outcome: "failed", error: "断网" });
 });
