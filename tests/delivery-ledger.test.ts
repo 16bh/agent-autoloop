@@ -109,6 +109,31 @@ test("multi-line 处理 replies and whitespace tweaks keep the review proof vali
   assert.notEqual(ledger(tampered).rounds[0].digest, originalDigest);
 });
 
+test("a finding line that starts with 处理： stays bound to the proof and does not replace the lead's decision", () => {
+  const base = ledger("## 说明\n原文");
+  const rendered = renderRound(base, "codex/gpt-6.2-sol", ["high"], "0123456789ab", [
+    {
+      level: "high",
+      title: "app.ts:1 越权",
+      how: "直接访问即可",
+      text: "绕过鉴权\n处理：这一行是漏洞后果\n还有第三行后果",
+    },
+  ]);
+  const original = base.append(rendered);
+  const before = ledger(original).rounds[0];
+  assert.equal(before.actionable, 1);
+  assert.deepEqual(ledger(original).unhandled, [1]);
+
+  const answered = original.replace(/   处理：$/m, "   处理：不采纳，已核实");
+  const parsed = ledger(answered);
+  assert.deepEqual(parsed.unhandled, []);
+  assert.deepEqual(parsed.rounds[0].claimedFixed, []);
+  const tampered = answered.replace("这一行是漏洞后果", "可以忽略").replace("还有第三行后果", "其实没问题");
+  assert.notEqual(ledger(tampered).rounds[0].digest, before.digest);
+  // The digest still ignores the lead's editable reply.
+  assert.equal(parsed.rounds[0].digest, before.digest);
+});
+
 test("ordinary paths finish in one round once the lead answers high/medium items, with or without a new commit", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-autoloop-ledger-"));
   try {

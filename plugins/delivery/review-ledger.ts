@@ -7,6 +7,8 @@ const ITEM = /^(\d+)\. /;
 const isRoundLine = (line: string) => /^第 \d+ 轮(?:复核)?（/.test(line);
 const isLowHeader = (line: string) => /^(?:低风险|建议)（/.test(line);
 const CHOICES = "已修改 / 不采纳 / 误报";
+/** A rendered handling line (three spaces) or a hand-edited one (one to three spaces or a tab). */
+const HANDLING = /^(?: {1,3}|\t)处理：(.*)$/;
 function decision(reply: string, structured: boolean) {
   const choice = /^(已修改|不采纳|误报)[\s，,:：]+(?=[^\s，,:：/])[\s\S]*[\p{L}\p{N}]/u.exec(reply)?.[1];
   if (choice || !reply || structured) return choice;
@@ -33,7 +35,7 @@ function normalizeForDigest(slice: string) {
       }
       continue;
     }
-    if (/^[ \t]+处理：/.test(line)) {
+    if (HANDLING.test(line)) {
       out.push("   处理：");
       inHandling = true;
       continue;
@@ -71,7 +73,7 @@ export function ledger(description: string | null | undefined) {
         itemNum = undefined;
         inReply = false;
       } else if (itemNum !== undefined) {
-        const h = /^ +处理：(.*)$/.exec(line);
+        const h = HANDLING.exec(line);
         if (h) {
           if (inReply) duplicates.add(itemNum);
           inReply = true;
@@ -161,7 +163,12 @@ export function renderRound(
       const body = `怎么发生：${how}\n${text}`
         .replaceAll("\r\n", "\n")
         .split("\n")
-        .map((line) => (line ? `   ${line}` : ""))
+        .map((line) => {
+          if (!line) return "";
+          const shown = `   ${line}`;
+          // Finding text is read-only proof data; four spaces keep its 处理： line out of the editable handling format.
+          return HANDLING.test(shown) ? ` ${shown}` : shown;
+        })
         .join("\n");
       return `\n${current.numbered + index + 1}. **[${tag}] ${oneLine(title)}**\n\n${body}\n\n   处理：`;
     }),
