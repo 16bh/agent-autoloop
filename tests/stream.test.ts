@@ -52,6 +52,14 @@ test("web-standard handler streams facts with cursors and traces an entire run",
   await reader.cancel();
   assert.equal((await call("/v1/stream?after=-1")).status, 400);
 });
+test("the log a client reads never carries the keys table", () => {
+  const before = hub.logAfter().length;
+  hub.addKey("source", "probe");
+  const facts = hub.logAfter();
+  assert.equal(facts.length, before + 1, "adding a key writes a fact");
+  const tables = facts.flatMap((fact: any) => fact.changes.map((change: any) => change.table));
+  assert.equal(tables.includes("keys"), false, "the key row, its hash and all, stays out of the log");
+});
 test("a projection failure rolls back both the receipt and the log", () => {
   hub.ingest("app", { id: "atomic", type: "feedback.new", subject: "atomic" });
   const job = hub.claimNext("w1", "atomic")!;
