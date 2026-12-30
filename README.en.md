@@ -239,6 +239,8 @@ Apple M5 Pro, 24 GB, Node 24.21.0. Each write is a separate request, acknowledge
 
 As history grows, the status summary slows down and the log and indexes keep using disk. The first start after a format change rebuilds from the log, which took 48.2 seconds for 1.1 million facts. [Full numbers and method](docs/protocol.md#历史增长实测) (in Chinese).
 
+Run `agent-autoloop status` to see the hub database size, write-ahead log size and available disk space. The terminal warns below 1 GiB. Existing monitors can run `agent-autoloop status --min-free-mib 2048 --json` periodically. Exit code 2 means less than 2 GiB is available and 1 means the check failed. Checks run on demand and keep all history.
+
 ## Usage and provider terms
 
 The hub invokes command-line tools you have already installed and signed into on your machine; it never reads or exports their credentials. Model usage is billed to your own account under each provider's terms.

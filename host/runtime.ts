@@ -1,8 +1,8 @@
 // The hub on this machine: its database, the view kept from the log, the rules file, and one way to apply an input.
 // Importing this opens them all, which is why the checks that must survive a bad rules file import it late.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { HOME, RULES_FILE } from "./home.ts";
 import { privateDirectory } from "./files.ts";
@@ -34,7 +34,8 @@ export const environment = {
   publicUrl: process.env.AGENT_AUTOLOOP_PUBLIC_URL ?? "",
 };
 
-export const db = new DatabaseSync(join(HOME, "hub.db"));
+const databaseFile = join(HOME, "hub.db");
+export const db = new DatabaseSync(databaseFile);
 db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;");
 db.function("card_hash", { deterministic: true }, (id, at) => cardHash(environment, id, at));
 initialize(db);
@@ -172,11 +173,35 @@ export const unrouted = (limit = 20) => query.unrouted(getView(), limit);
 export const skipped = (rule: string, since: string, everything = false) => skippedOf(all, rule, since, everything);
 export const runsOfRule = (rule?: string, before?: number) => snapshot(() => runHistory(all, rules, rule, before));
 
+// File sizes are observations outside the read transaction. Never scan facts or checkpoint the WAL for status.
+function storageOf() {
+  const size = (file: string, optional = false) => {
+    try {
+      return statSync(file).size;
+    } catch (error) {
+      return optional && (error as NodeJS.ErrnoException).code === "ENOENT" ? 0 : null;
+    }
+  };
+  let availableBytes: number | null = null;
+  try {
+    const { bavail, bsize } = statfsSync(dirname(realpathSync(databaseFile)));
+    if (bavail >= 0 && bsize > 0) availableBytes = bavail * bsize;
+  } catch {
+    // A filesystem that cannot report space must not break the owner's state query.
+  }
+  return { databaseBytes: size(databaseFile), walBytes: size(databaseFile + "-wal", true), availableBytes };
+}
+
 /** Read in one snapshot: its seq is where the log stood for all of it, for a client to go on in /v1/stream from. */
 export function stateOf(now = Date.now(), before?: number) {
+  const storage = storageOf();
   return snapshot(() => {
     const latest = getView();
-    return { seq: latest.seq, ...state(now, before, query.configuration(latest), { all, view, blocked, unrouted }) };
+    return {
+      seq: latest.seq,
+      storage,
+      ...state(now, before, query.configuration(latest), { all, view, blocked, unrouted }),
+    };
   });
 }
 

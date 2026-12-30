@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { colorFor, render, replayCommand, runRows, width } from "../cli/status.ts";
+import { colorFor, render, replayCommand, runRows, spaceWarning, width } from "../cli/status.ts";
 
 const now = "2026-11-07T02:00:00.000Z"; // 10:00 in Asia/Shanghai
 const run = (id: number, state: string, rule: string, more: object = {}) => ({
@@ -331,4 +331,11 @@ test("on Windows the replay command quotes the way PowerShell reads single quote
   assert.equal(replayCommand("O’Reilly", since, true), `agent-autoloop replay 'O’’Reilly' --since ${since}`);
   assert.equal(replayCommand("‘羊毛’; rm x", since, true), `agent-autoloop replay '‘‘羊毛’’; rm x' --since ${since}`);
   assert.equal(replayCommand("‚a‛", since, true), `agent-autoloop replay '‚‚a‛‛' --since ${since}`);
+});
+
+test("only space below the threshold warns, unavailable measurements do not look healthy", () => {
+  assert.equal(spaceWarning(1024 ** 3, 1024), "");
+  assert.match(spaceWarning(1024 ** 3 - 1, 1024), /低于/);
+  assert.match(spaceWarning(0, 1), /低于/);
+  for (const missing of [null, undefined]) assert.match(spaceWarning(missing, 1), /无法核实/);
 });

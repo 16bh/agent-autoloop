@@ -1,4 +1,5 @@
-// Failure modes: --json changes the state instead of printing it; the human output stops being the plain one; an
+// Failure modes: --json changes the state instead of printing it; the human output stops being the plain one;
+// storage is measured on the client, a low-space warning corrupts JSON or changes the log, an
 // unknown flag is ignored and the command quietly does something else; a client can't tell where in the log the state
 // was read, so it replays the whole log or misses what came between; an owner's card can't be tied to the matter it's
 // about; a rule's tags don't reach its line, its runs and cards or the round's context, so a client grouping by them or an
@@ -11,7 +12,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { statSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { after, test } from "node:test";
@@ -129,6 +131,48 @@ test("status --json prints the same state the hub serves, and the plain output s
   assert.ok(!human.trim().startsWith("{"));
   assert.match(human, /在跑|排队|等你/);
   assert.doesNotMatch(human, /\x1b/, "no colour codes when it isn't a terminal");
+});
+
+test("status reads hub files without appending facts and leaves JSON usable under a disk alert", async () => {
+  const seq = hub.stateOf().seq;
+  const { storage } = JSON.parse(await cli("status", "--json"));
+  assert.equal(storage.databaseBytes, statSync(join(home, "hub.db")).size);
+  assert.equal(storage.walBytes, statSync(join(home, "hub.db-wal")).size);
+  assert.ok(Number.isSafeInteger(storage.availableBytes) && storage.availableBytes >= 0);
+  assert.match(await cli("status"), /主库 .*写前日志 .*磁盘可用/);
+  assert.equal(hub.stateOf().seq, seq);
+});
+
+test("the threshold uses the remote volume and an older hub never yields a false all-clear", async () => {
+  const config = join(home, "config.json");
+  const saved = readFileSync(config);
+  let storage: { availableBytes: number | null } | undefined;
+  const remote = createServer((_, res) => res.end(JSON.stringify({ storage })));
+  remote.listen(0, "127.0.0.1");
+  await once(remote, "listening");
+  try {
+    writeFileSync(config, JSON.stringify({ url: `http://127.0.0.1:${(remote.address() as any).port}`, owner: "test" }));
+    assert.deepEqual(JSON.parse(await cli("status", "--json")), {});
+    const check = () => cli("status", "--min-free-mib", "100", "--json");
+    await assert.rejects(check(), { code: 1, stderr: /无法核实/ });
+    storage = { availableBytes: null };
+    await assert.rejects(check(), { code: 1, stderr: /无法核实/ });
+    storage = { availableBytes: 100 * 1024 ** 2 };
+    assert.deepEqual(JSON.parse(await check()), { storage });
+    storage = { availableBytes: 0 };
+    await assert.rejects(check(), (error: any) => {
+      assert.equal(error.code, 2);
+      assert.match(error.stderr, /低于 100 MiB/);
+      assert.deepEqual(JSON.parse(error.stdout), { storage });
+      return true;
+    });
+  } finally {
+    writeFileSync(config, saved);
+    remote.closeAllConnections();
+    remote.close();
+  }
+  for (const value of ["0", "-1", "2.5", "1e3", "8589934592"])
+    await assert.rejects(cli("status", "--min-free-mib", value), /用法/);
 });
 
 test("an unknown flag is refused instead of ignored", async () => {

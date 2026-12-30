@@ -172,6 +172,20 @@ export function runRows(state: any, runs: any[], { color, columns }: { color: bo
   return out;
 }
 
+function fileSize(bytes: number | null) {
+  if (bytes == null) return "未知";
+  if (bytes < 1024) return bytes + " B";
+  const unit = bytes >= 1024 ** 3 ? 3 : bytes >= 1024 ** 2 ? 2 : 1;
+  return (bytes / 1024 ** unit).toFixed(1) + " " + ["B", "KiB", "MiB", "GiB"][unit];
+}
+
+export function spaceWarning(available: number | null | undefined, minimumMiB: number) {
+  if (available == null) return "无法核实中台磁盘可用空间，请检查中台版本和数据盘。";
+  return available < minimumMiB * 1024 ** 2
+    ? `中台磁盘可用空间低于 ${minimumMiB} MiB，请及时扩容或清理其他文件，勿删除数据库和日志。`
+    : "";
+}
+
 export function render(state: any, { color, columns }: { color: boolean; columns?: number }) {
   const room = Math.min(columns || 100, 120);
   const { bold, dim, underline, red, green, yellow, magenta, cyan, heading } = stylesFor(color);
@@ -200,6 +214,12 @@ export function render(state: any, { color, columns }: { color: boolean; columns
       .join(dim(" · ")),
   );
   for (const line of spendLines(state.spending)) say(dim(line));
+
+  if (state.storage) {
+    const { databaseBytes, walBytes, availableBytes } = state.storage;
+    const line = `主库 ${fileSize(databaseBytes)} · 写前日志 ${fileSize(walBytes)} · 磁盘可用 ${fileSize(availableBytes)}`;
+    for (const part of wrap(line, room)) say(dim(part));
+  }
 
   const presence = [
     ...state.agents.map((agent: any) => ({ ...agent, where: agent.worker })),

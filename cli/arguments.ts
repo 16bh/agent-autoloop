@@ -10,8 +10,8 @@ export const HELP = `Agent 自动化中台
   agent-autoloop why <第几轮> [--json]  查看时间线；--json 输出原始事实
   agent-autoloop conformance <地址> --config <测试凭据文件>
                                     在测试中台上检查协议
-  agent-autoloop status [--json]         现在什么情况：谁在线、等你什么、在做什么、做过什么、花了多少
-                                     --json 输出 /v1/state 的原始结构，给脚本用
+  agent-autoloop status [--json] [--min-free-mib <MiB>]
+                                    查看任务、用量和中台磁盘空间，可指定可用空间下限
   agent-autoloop runs [规则] [--before <第几轮>] [--json]
                                     列出做完的轮次，可以只看一条规则、往前翻；细节再用 why
   agent-autoloop answer <卡片> [序号] [--text 别的想法]
@@ -66,9 +66,10 @@ const TRY_USAGE = `用法：agent-autoloop try
 
 用本机接好的 Agent 跑一遍完整流程：提问，进程退出等你回复，你拍板，它接着干完。`;
 
-const STATUS_USAGE = `用法：agent-autoloop status [--json]
+const STATUS_USAGE = `用法：agent-autoloop status [--json] [--min-free-mib <MiB>]
 
-现在什么情况：谁在线、等你什么、在做什么、做过什么、花了多少。
+查看任务、用量和中台磁盘空间。可用空间不足 1024 MiB 时默认只提示。
+  --min-free-mib  指定可用空间下限（正整数），低于下限退出 2，无法核实退出 1
   --json  输出 /v1/state 的原始结构，给脚本和看板用`;
 
 const RUNS_USAGE = `用法：agent-autoloop runs [规则] [--before <第几轮>] [--json]
@@ -160,7 +161,7 @@ rules.json 里这个定时任务要写 cwd；你答了，中台叫醒它的 Agen
     usage: "用法：agent-autoloop run <规则> [--subject 对象] [--reason 说明]",
   },
   service: { flags: [], positionals: 1, usage: "用法：agent-autoloop service install|remove" },
-  status: { flags: ["json"], positionals: 0, usage: STATUS_USAGE },
+  status: { flags: ["json", "min-free-mib"], positionals: 0, usage: STATUS_USAGE },
   stop: { flags: [], positionals: 1, usage: "用法：agent-autoloop stop <第几轮>" },
   tell: {
     flags: ["task"],

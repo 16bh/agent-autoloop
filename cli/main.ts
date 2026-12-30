@@ -35,7 +35,7 @@ import {
   untilAnswering,
 } from "../host/service.ts";
 import { versionLine } from "../host/version.ts";
-import { clockFor, colorFor, render, replayCommand, skippedLine } from "./status.ts";
+import { clockFor, colorFor, render, replayCommand, skippedLine, spaceWarning } from "./status.ts";
 import { attemptsOf, newFailure, waitingRetry } from "./try.ts";
 import { HELP, fail, isCommand, parseArguments, text, type Arguments, type Command, type Flags } from "./arguments.ts";
 
@@ -336,10 +336,22 @@ async function tryIt() {
   fail("五分钟没等到结果。运行 agent-autoloop doctor 看看。");
 }
 
-async function status({ named }: Arguments) {
+async function status({ named, usage }: Arguments) {
+  const minimum = text(named["min-free-mib"]);
+  const mib = minimum === undefined ? 1024 : positiveInteger(minimum, usage);
+  if (!Number.isSafeInteger(mib * 1024 ** 2)) return fail(usage);
   const state = await ownerClient().state();
-  if (named.json !== undefined) return console.log(JSON.stringify(state, null, 2));
-  console.log(render(state, { color: colorFor(process.stdout, process.env), columns: process.stdout.columns }));
+  const json = named.json !== undefined;
+  if (json) console.log(JSON.stringify(state, null, 2));
+  else console.log(render(state, { color: colorFor(process.stdout, process.env), columns: process.stdout.columns }));
+  if (minimum === undefined && (json || !state.storage)) return;
+  const bytes = state.storage?.availableBytes;
+  const available = Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
+  const warning = spaceWarning(available, mib);
+  if (warning) {
+    console.error(warning);
+    if (minimum !== undefined) process.exitCode = available == null ? 1 : 2;
+  }
 }
 
 async function runs({ named, rest, usage }: Arguments) {

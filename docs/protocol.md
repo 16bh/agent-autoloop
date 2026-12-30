@@ -387,6 +387,10 @@ POST /v1/rules/巡检/run        { "subject": "#12", "reason": "看一眼" }    
 
 `agent-autoloop check [文件]` 只读文件、校验规则，不打开中台数据库，也不把文件载入中台；不写文件名就查 `rules.json`。可以先校验一份草稿再换上去。`/v1/state` 一次给最近 60 轮，`?before=<nextBefore>` 翻更早的。`agent-autoloop runs [规则] [--before <第几轮>]` 一次列 20 轮做完的。它使用本人密钥请求 `GET /v1/runs[?rule=<URL 编码的规则名>&before=<编号>]`，不写 `rule` 就跨规则列出；返回 `{now, timezone, runs, nextBefore}`。轮次与 state 同形，按编号倒序，排除 queued 和 claimed；before 不含该轮，末页游标为 null，指定的规则没有历史时返回空列表。旧中台没有这个地址或还要求规则名时，命令行仍从 state 翻页筛选。`agent-autoloop wakeups [规则] [--limit 条数] [--json]` 也这样翻页，默认看最近 100 轮，再逐轮读 `why` 的事实，按规则和叫醒原因分组：到期复查只认中台自己的定时器，人工回答只认卡片的回答，来源发来的同名事件算别的事件，几种原因并进一轮的单列；每组给出轮数、有过失败的轮数、已上报的用量合计和覆盖的轮数，以及几个轮次编号。统计在命令行这边做，协议不变。
 
+本人查询 `GET /v1/state` 时，`storage` 返回中台主库文件大小 `databaseBytes`、SQLite 写前日志文件大小 `walBytes` 和中台进程在数据盘上可用的空间 `availableBytes`，单位为字节。文件大小按查询时的文件长度计算，写前日志文件不存在时为 0，读不到的指标为 `null`。写前日志只用于数据库事务恢复，长期保留的事实记录在数据库里。查询不扫描历史，不触发日志清理。旧中台没有 `storage`，公共健康检查不公开这些数据。
+
+`agent-autoloop status` 默认在可用空间低于 1024 MiB 时提示，退出码不变。指定 `--min-free-mib <正整数>` 时，可用空间达到下限返回 0，低于下限返回 2，无法取得可用空间或查询失败返回 1。可与 `--json` 合用，标准输出仍为原始状态，提示写入标准错误。单用 `--json` 不触发默认提示。检查只在运行命令时进行，不发送卡片，不删除历史。空间不足时请先扩容或清理无关文件，勿手动删除数据库及其写前日志。
+
 `/v1/state` 的 `spending.today`、`spending.week` 独立于分页，按规则时区的今天和过去 7 × 24 小时的完成时间汇总。每项含 `rounds`、`tokens`、`cached`、`cost`、`missingTokens`、`missingCost`，`tokens` 是输入加输出，`cached` 是其中从缓存读的，后两项是没报对应用量的轮数；从未开始就取消的轮次不计入。
 
 首页还会返回尚未到期的 `timers`，每项包含 `rule`、`lane`、`key`、`about` 和 `at`；翻历史页时该字段为空。本人客户端可据此区分正常等待复查与已经没有后续动作的事项。
