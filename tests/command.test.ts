@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { POWERSHELL, commandLine, findOnPath } from "../host/command.ts";
+import { POWERSHELL, commandLine, findOnPath, powershell, psQuote } from "../host/command.ts";
 import { onPath } from "../worker/agents.ts";
 
 const windows = process.platform === "win32";
@@ -91,4 +91,14 @@ test("a .cmd that names nothing runnable is refused instead of being run as shel
   writeFileSync(shim, "@echo off\r\necho %1 > ran.txt\r\n");
   assert.throws(() => commandLine([shim, "x"]), /不能直接运行/);
   assert.ok(!existsSync(join(scratch, "ran.txt")));
+});
+
+test("psQuote doubles straight and Unicode curly single quotes", () => {
+  const word = "a'b\u2018c\u2019d\u201ae\u201bf";
+  assert.equal(psQuote(word), "'a''b\u2018\u2018c\u2019\u2019d\u201a\u201ae\u201b\u201bf'");
+});
+
+test("psQuote round-trips Unicode curly single quotes through Windows PowerShell", { skip: !windows }, () => {
+  const word = "a'b\u2018c\u2019d\u201ae\u201bf";
+  assert.equal(powershell(`Write-Output ${psQuote(word)}`), word);
 });

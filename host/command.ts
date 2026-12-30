@@ -99,7 +99,7 @@ export function powershell(script: string) {
   }).trim();
 }
 
-export const psQuote = (word: string) => `'${word.replaceAll("'", "''")}'`;
+export const psQuote = (word: string) => `'${word.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
 
 const commandOf = (pid: number): [string, string[]] =>
   process.platform === "win32"
