@@ -125,6 +125,20 @@ test("unsupported changes do not disappear from an otherwise low risk diff", pos
   assert.equal(classify(commit()).risk, "unknown");
 });
 
+test("adding or removing an executable file stays unsupported even when the classifier says low", posix, (t) => {
+  const { repo, main, commit, install, command } = setup(t);
+  install("low()");
+  writeFileSync(join(repo, "deploy.sh"), "#!/bin/sh\necho ok\n");
+  chmodSync(join(repo, "deploy.sh"), 0o755);
+  execFileSync("git", ["add", "deploy.sh"], { cwd: repo });
+  execFileSync("git", ["update-index", "--chmod=+x", "deploy.sh"], { cwd: repo });
+  const added = commit();
+  assert.equal(classifyRisk(join(repo, ".git"), main, added, config, command).risk, "unknown");
+  rmSync(join(repo, "deploy.sh"));
+  const removed = commit();
+  assert.equal(classifyRisk(join(repo, ".git"), added, removed, config, command).risk, "unknown");
+});
+
 test("agent-only routing requires an explicit trusted exemption, even for unusual diffs", posix, async (t) => {
   const { root, repo, main, commit, file } = setup(t);
   const policy = sharedPolicy({

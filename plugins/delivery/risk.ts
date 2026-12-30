@@ -71,7 +71,10 @@ function readChanges(bare: string, main: string, head: string, config: Settings)
     );
     if (!record || !path || /[\x00-\x1f\ufffd]/.test(path)) throw new Error("unsupported entry");
     const [, oldMode, newMode, oldId, newId] = record;
-    if (oldMode !== newMode && oldMode !== "000000" && newMode !== "000000") throw new Error("file mode changed");
+    // Adding or deleting a plain file is supported. Any executable bit or other mode change is not.
+    const plainAdd = oldMode === "000000" && newMode === "100644";
+    const plainDelete = oldMode === "100644" && newMode === "000000";
+    if (oldMode !== newMode && !plainAdd && !plainDelete) throw new Error("file mode changed");
     return { path, oldId, newId, patch };
   });
   const blob = readBlobs(bare, [
