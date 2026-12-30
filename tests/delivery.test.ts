@@ -1503,3 +1503,48 @@ test("an independent required check gates both ordinary and administrator merges
     assert.equal(state.merges, 1);
   }
 });
+
+test("a synced head gets its own waiting window for the independent required check", async () => {
+  const { io, state } = fixture();
+  syncing(io, state);
+  const required = "notes / notes";
+  const cfg = { ...config, check: { ...config.check, required } };
+  const baseApi = io.api;
+  let now = 1_000_000;
+  let oldReady = false;
+  let newReady = false;
+  io.now = () => now;
+  io.descriptionSince = async () => 1;
+  const success = (head: string) => ({
+    id: head === "head" ? 1 : 2,
+    started_at: new Date(now).toISOString(),
+    name: required,
+    head_sha: head,
+    status: "completed",
+    conclusion: "success",
+    app: { slug: "github-actions" },
+    pull_requests: [{ number: 1 }],
+  });
+  io.api = async (path, body, method) => {
+    if (path.startsWith("contents/ops/delivery.json"))
+      return { content: Buffer.from(JSON.stringify(cfg)).toString("base64") };
+    if (path.includes("/check-runs?")) {
+      const head = /^commits\/([^/]+)\/check-runs/.exec(path)![1];
+      const ready = head === "head" ? oldReady : head === state.pr.head.sha && newReady;
+      return { check_runs: ready ? [success(head)] : [] };
+    }
+    return baseApi(path, body, method);
+  };
+  io.wait = async () => {
+    if (state.pr.head.sha === "head") {
+      now += 200_000;
+      oldReady = true;
+      state.main = "new-main";
+    } else {
+      now += 60_000;
+      newReady = true;
+    }
+  };
+  assert.equal((await deliver(config.repo, 1, io)).merged, "merged");
+  assert.equal(state.merges, 1);
+});
