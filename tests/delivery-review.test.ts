@@ -176,6 +176,23 @@ test("review uses main's points and a text-only snapshot; internal docs that onl
     rmSync(root, { recursive: true, force: true });
   }
 });
+test("deleting an internal document is still reviewed when its path is high-risk or a review was asked for", async () => {
+  using high = project(() => ({ xhigh: ["docs/*.md"] }));
+  high.write("docs/a.md", "remove me\n");
+  const highBase = high.commit();
+  rmSync(join(high.repo, "docs/a.md"));
+  const highDeleted = high.commit();
+  assert.deepEqual(await high.review(highDeleted, undefined, highBase), []);
+  assert.ok(high.reviewed());
+
+  using label = project();
+  label.write("docs/a.md", "remove me\n");
+  const labelBase = label.commit();
+  rmSync(join(label.repo, "docs/a.md"));
+  const labelDeleted = label.commit();
+  assert.deepEqual(await label.review(labelDeleted, { agent: null, required: true }, labelBase), []);
+  assert.ok(label.reviewed());
+});
 test("read-only context snapshots materialize plain files only and skip symlinks from untrusted branches", async () => {
   if (process.platform === "win32") return;
   using p = project();

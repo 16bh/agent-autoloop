@@ -359,13 +359,20 @@ export async function reviewDelivery(
   if (byAgent && !policy) throw new Error("--review-by-agent 需要共用审查策略");
   const changed = scope(bare, main, head, config);
   const contentMode = options.riskCommand !== undefined;
-  if (!byAgent && !changed.needsReview && !rewound && (!contentMode || !changed.paths.length))
+  const reviewOnlyLabel = pr.labels.some((label: any) => label.name === "deliver-review");
+  if (
+    !byAgent &&
+    !changed.needsReview &&
+    !changed.mustReview &&
+    !reviewOnlyLabel &&
+    !rewound &&
+    (!contentMode || !changed.paths.length)
+  )
     return current.rounds.length || current.unhandled.length ? unhandled(current) : { docsOnly: true };
 
   const trusted = policy?.trusted_submitters ?? config.review.trusted;
   const agents = policy?.agents ?? config.review.agents;
   const agent = Object.keys(agents).length ? declaredAgent(bare, main, head, pr.number, trusted, statuses) : null;
-  const reviewOnlyLabel = pr.labels.some((label: any) => label.name === "deliver-review");
   // Agent-only plans never invoke a classifier or ask for automatic fix rechecks, even with older CLI flags.
   const highRisk =
     !byAgent &&
