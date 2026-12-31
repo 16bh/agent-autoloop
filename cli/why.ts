@@ -70,7 +70,8 @@ export function formatWhy(id: number, facts: Fact[]) {
       if (options.length) lines.push(`                选项：${options.join(" / ")}`);
     }
     if (row.decided_at && row.decided_at !== before?.decided_at && (own || events.has(row.answer_event))) {
-      const answer = row.answer ?? JSON.parse(row.options)[row.choice];
+      const choice = row.choice === null ? null : JSON.parse(row.options)[row.choice];
+      const answer = choice && row.answer ? `${choice}（${row.answer}）` : (choice ?? row.answer);
       add(row.decided_at, `${row.by || "本人"}回答「${row.title}」：${answer}`);
       if (own) {
         const next = [...relations.values()].filter(
