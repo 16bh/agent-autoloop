@@ -70,7 +70,9 @@ function settleSession(draft: Draft, run: Row) {
   const previous = run.busy_session;
   if (previous) put(draft, "runs", run.id, { busy_session: null });
   const carried = run.session ?? run.resume;
-  let session = carried ?? previous;
+  // A withheld id may predate a stop or reassignment. Recover explicit targets from this agent's
+  // answers and timers. Ordinary events must still follow the current thread's resume policy.
+  let session = carried ?? (previous ? wokenSession(draft, run, run.agent) : null);
   if (!session && rule?.resume) {
     const [last] = rows(draft.view, "runs", { ...thread, state: ["done", "nothing", "cancelled"] }, 1, true);
     // A blocked resume keeps its target. Other stops still break the chain.
