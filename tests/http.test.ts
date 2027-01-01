@@ -526,6 +526,22 @@ test("a card's link is a plain page: it shows that card as words, runs nothing, 
   assert.equal((await call(`${path}.json`)).status, 404);
 });
 
+test("a card link shows both the owner's choice and the accompanying words as text", async () => {
+  const id = createCard({
+    key: "choice-note",
+    kind: "ask",
+    title: "如何处理",
+    text: "选一个",
+    options: ["归档", "保留"],
+  }).card;
+  const path = new URL(view(getView().get("cards", id)!, null, true).link!).pathname;
+  const body = { choice: 0, text: "只处理 <旧版> & 副本" };
+  assert.equal((await call(`/v1/cards/${id}/answer`, { key: keys.owner, body })).json.changed, true);
+  const page = await call(path);
+  assert.match(page.text, /你选了「归档」/);
+  assert.match(page.text, /补充说明：只处理 &lt;旧版&gt; &amp; 副本/);
+});
+
 test("a card link focuses its first option when the agent recommends none", async () => {
   const { id, path } = await linkFor(66, {
     ask: [{ title: "没有推荐项", text: "选一个", options: ["甲", "乙"] }],
@@ -579,7 +595,9 @@ test("a card's link takes words of your own, and a notice takes a line of its ow
   });
   assert.equal((await form(asked.path, `text=${encodeURIComponent("都不要")}`)).status, 303);
   assert.deepEqual([stored(asked.id).choice, stored(asked.id).answer], [null, "都不要"]);
-  assert.ok((await call(asked.path)).text.includes("你选了「都不要」"));
+  const reply = (await call(asked.path)).text;
+  assert.ok(reply.includes("你选了「都不要」"));
+  assert.doesNotMatch(reply, /补充说明/);
   const told = await linkFor(62, { notice: [{ title: "留意一下", text: "磁盘快满了", key: "disk" }] });
   const page = await call(told.path);
   assert.equal(page.text.split("<form").length - 1, 2);

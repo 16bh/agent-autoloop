@@ -59,6 +59,7 @@ export function cardPage(card: ReturnType<typeof cardView>) {
   }
   const chosen = card.kind === "ask" ? (card.choice !== null ? card.options[card.choice] : card.answer) : null;
   const outcome = [chosen ? `你选了「${chosen}」` : "", card.result ?? ""].filter(Boolean).join("。");
-  const settled = card.kind === "notice" && card.answer ? `<p>处理说明：${escaped(card.answer)}</p>` : "";
+  const label = card.kind === "notice" ? "处理说明" : card.choice !== null ? "补充说明" : "";
+  const settled = label && card.answer ? `<p>${label}：${escaped(card.answer)}</p>` : "";
   return shell(card.title, `${words}${outcome ? `<p>${escaped(outcome)}</p>` : ""}${settled}`);
 }
