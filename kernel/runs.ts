@@ -55,7 +55,8 @@ export function assignQueued(draft: Draft, run: Row) {
       : resetAt !== null && resetAt < Date.parse(run.not_before)
         ? { not_before: iso(resetAt) }
         : {};
-  const moved = agent === run.agent ? {} : { session: null, resume: wokenSession(draft, run, agent) };
+  const moved =
+    agent === run.agent ? {} : { session: null, resume: wokenSession(draft, run, agent), busy_session: null };
   put(draft, "runs", run.id, { agent, grp: rule.group, rules_version: config.version, ...moved, ...release });
 }
 
@@ -66,9 +67,10 @@ function settleSession(draft: Draft, run: Row) {
   const rule = ruleNamed(draft, run.rule);
   const thread = { rule: run.rule, lane: run.lane };
   // Re-evaluate a previous claim's exclusion on every new claim, including after an agent change.
-  if (run.busy_session) put(draft, "runs", run.id, { busy_session: null });
+  const previous = run.busy_session;
+  if (previous) put(draft, "runs", run.id, { busy_session: null });
   const carried = run.session ?? run.resume;
-  let session = carried;
+  let session = carried ?? previous;
   if (!session && rule?.resume) {
     const [last] = rows(draft.view, "runs", { ...thread, state: ["done", "nothing", "cancelled"] }, 1, true);
     // A blocked resume keeps its target. Other stops still break the chain.
