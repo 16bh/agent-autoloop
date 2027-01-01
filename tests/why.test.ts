@@ -1,5 +1,5 @@
 // Failure modes: why dumps rules or JSON by default; related runs/events leak into the timeline; a question loses its
-// answer (however it was given — one of the offered options, or a sentence typed instead) or its continuation; receipt
+// answer (a choice, free text, or a choice with a note) or its continuation; receipt
 // actions disappear or a child inherits its parent's receipt and a bogus retry;
 // retry uses the wrong rules version; --json changes the raw facts;
 // local time is replaced by UTC or a year, columns drift; a provisional session link is presented after the agent has supplied its real session; a look-again that came due and ran is shown as cancelled; a stop nobody saw finish is shown as stopped; a run stopped while waiting shows its last failure as why it ended; a receipt the hub refused part of is told as if all of it took effect.
@@ -200,7 +200,7 @@ test("why shows an answer typed as its own sentence, not the option index it lef
   assert.ok(output.includes("本人回答「怎么处理？」：先备份再删"), output);
   assert.ok(!output.includes("undefined"), output);
 });
-test("why keeps another run's question text and options out of a run's timeline", async () => {
+test("why shows the choice and note in both runs but keeps the full question in the asking run", async () => {
   const at = Date.parse("2026-11-09T00:00:00Z");
   hub.ingest("shop", { id: "order-66", type: "order.created", subject: "order-66" }, at);
   const first = hub.claimNext("mac-mini", "thread-1", at + 1000)!;
@@ -216,16 +216,17 @@ test("why keeps another run's question text and options out of a run's timeline"
     at + 2000,
   );
   const card = rows(hub.getView(), "cards").find((c) => c.run_id === first.run && c.kind === "ask")!;
-  hub.answer(card.id, { choice: 0, by: "本人" }, at + 3000);
+  hub.answer(card.id, { choice: 0, text: "请上午发货", by: "本人" }, at + 3000);
   const second = hub.claimNext("mac-mini", "thread-2", at + 4000)!;
   hub.finish(second.run, second.token, { outcome: "done", summary: "从东仓发货" }, at + 5000);
   const own = await cli("why", String(first.run));
   const next = await cli("why", String(second.run));
-  assert.ok(own.includes("选哪家仓库？"), own);
+  const answer = "本人回答「选哪家仓库？」：东仓（请上午发货）";
+  assert.ok(own.includes(answer), own);
   assert.ok(own.includes("两家都是同一个供应商的直接仓。"), own);
   assert.ok(own.includes("选项：东仓 / 西仓"), own);
   // The answer that woke this run is told, but the question the other run asked is not this run's story.
-  assert.ok(next.includes("本人回答「选哪家仓库？」：东仓"), next);
+  assert.ok(next.includes(answer), next);
   assert.ok(!next.includes("两家都是同一个供应商的直接仓。"), next);
   assert.ok(!next.includes("选项："), next);
 });
