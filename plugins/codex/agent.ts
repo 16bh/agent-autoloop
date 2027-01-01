@@ -88,7 +88,7 @@ function inThePackage(local: string) {
  * When Codex at its usage limit can go on. It says so only in words, in this machine's zone: "try again at Dec 10th,
  * 2026 1:26 AM", just "1:26 AM" when that is today, or "later" when it doesn't know.
  */
-function limitedUntil(error: string | undefined) {
+export function limitedUntil(error: string | undefined, requireReset = false) {
   if (!error || !/hit your usage limit/i.test(error)) return {};
   const at =
     /\btry again at ([a-z]+ \d{1,2}(?:st|nd|rd|th)?, \d{4} \d{1,2}:\d{2} [ap]m|\d{1,2}:\d{2} [ap]m)\b/i.exec(
@@ -96,6 +96,8 @@ function limitedUntil(error: string | undefined) {
     )?.[1] ??
     /\btry again at ([^\r\n]+?)\.?[ \t\r]*$/im.exec(error)?.[1] ??
     "";
+  if (requireReset && !/^(?:[a-z]+ \d{1,2}(?:st|nd|rd|th)?, \d{4} )?(?:0?[1-9]|1[0-2]):[0-5]\d [ap]m$/i.test(at))
+    return {};
   const clock = /^(\d{1,2}):(\d{2}) ([AP]M)$/i.exec(at);
   let when = Date.parse(at.replace(/(\d)(st|nd|rd|th),/i, "$1,"));
   const now = Date.now();
@@ -105,6 +107,7 @@ function limitedUntil(error: string | undefined) {
     today.setHours((Number(clock[1]) % 12) + (clock[3].toUpperCase() === "PM" ? 12 : 0), Number(clock[2]), 0, 0);
     when = today.getTime();
   }
+  if (requireReset && Number.isNaN(when)) return {};
   return { limitedUntil: new Date(Number.isNaN(when) ? now + 60 * 60_000 : when).toISOString() };
 }
 

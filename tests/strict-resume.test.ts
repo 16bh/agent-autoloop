@@ -97,6 +97,59 @@ test("strict and ordinary launches carry identical permissions; names and switch
   }
 });
 
+test("strict Codex reports a confirmed usage limit with its reset time instead of blocking", async () => {
+  run++;
+  const dir = join(home, "worker", "runs", run + "-1");
+  mkdirSync(dir, { recursive: true });
+  const job = {
+    run,
+    token: "test",
+    session,
+    agent: { use: "codex-strict", access: "read", program: join(home, "missing") },
+    rule: { name: "strict", cwd: home },
+  };
+  const message =
+    "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 10th, 2026 1:26 AM.";
+  const stdout = [
+    { type: "thread.started", thread_id: session },
+    { type: "turn.started" },
+    { type: "error", message },
+    { type: "turn.failed", error: { message } },
+  ]
+    .map((event) => JSON.stringify(event))
+    .join("\n");
+  writeFileSync(
+    join(dir, "entry.json"),
+    JSON.stringify({ run, token: "test", job, session, resume: session, turn: 1, repairs: 0 }),
+  );
+  writeFileSync(join(dir, "stdout-1.log"), stdout);
+  writeFileSync(join(dir, "exit-1"), "1");
+  const results: any[] = [];
+  const worker = createWorker({
+    name: "local",
+    hub: {
+      async work() {
+        return { job: null, cancel: [] };
+      },
+      async started() {
+        throw Error("unexpected start");
+      },
+      async result(_id, _token, body) {
+        results.push(body);
+        return { rejected: [] };
+      },
+    },
+  });
+  await worker.tick();
+  assert.equal(results.length, 1);
+  const [r] = results;
+  assert.equal(r.outcome, "failed");
+  assert.equal(r.session, session);
+  assert.match(r.error, /usage limit/);
+  assert.equal(r.limitedUntil, new Date(2026, 11, 10, 1, 26).toISOString());
+  await worker.tidy();
+});
+
 test("a withheld busy session never launches even after journal recovery", async () => {
   run++;
   const dir = join(home, "worker", "runs", run + "-1");
@@ -135,4 +188,24 @@ test("a withheld busy session never launches even after journal recovery", async
   assert.match(results[0].error, /占用/);
   assert.equal(results[0].session, undefined);
   await worker.tidy();
+});
+
+test("strict resume requires an explicit quota reset on the failed turn before any work", async () => {
+  const strict = (await import("../plugins/codex-strict/agent.ts")).default;
+  const message = "You’ve hit your usage limit. Try again at Dec 10th, 2026 1:26 AM.";
+  const failed = (message: string) => ({ type: "turn.failed", error: { message } });
+  for (const events of [
+    [failed("You’ve hit your usage limit. Try again later.")],
+    [failed("You’ve hit your usage limit. Try again at 99:88 AM.")],
+    [failed("network error"), { type: "error", message }],
+    [{ type: "item.started", item: { type: "command_execution" } }, failed(message)],
+    [failed(message), failed(message)],
+  ]) {
+    const stdout = [{ type: "thread.started", thread_id: session }, { type: "turn.started" }, ...events]
+      .map((event) => JSON.stringify(event))
+      .join("\n");
+    const seen = strict.read(stdout, 1, "");
+    assert.ok(seen.error);
+    assert.ok(!("limitedUntil" in seen), stdout);
+  }
 });

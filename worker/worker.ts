@@ -200,7 +200,17 @@ export function createWorker({
     if (adapter.strictResume && entry.resume !== null) {
       if (entry.why === "timeout") return blockResume(entry, `超过 ${entry.job.agent.timeout ?? TIMEOUT_MINUTES} 分钟`);
       if (exit === null) return blockResume(entry, "进程退出状态不明");
-      if (exit !== 0 || seen.session !== entry.resume || seen.error !== undefined || !seen.text?.trim())
+      const usageLimit =
+        seen.finished &&
+        seen.started &&
+        !seen.text &&
+        seen.error &&
+        seen.session === entry.resume &&
+        dateTime(seen.limitedUntil);
+      if (
+        !usageLimit &&
+        (exit !== 0 || seen.session !== entry.resume || seen.error !== undefined || !seen.text?.trim())
+      )
         return blockResume(entry, seen.error || "无法确认原会话及本轮结果");
     }
     entry.usage = addUsage(addUsage(entry.usage, seen.usage), sessionRise(entry, seen));
