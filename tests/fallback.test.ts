@@ -16,7 +16,8 @@
 // with all of them held, a manual round that gets through leaves the rest waiting for the first one back, or a round loses the
 // session of the one that last had it; work bound for a fallback on a machine that's gone isn't told of there, and is told
 // of on the held agent's instead; a review taken into a round that is then handed on doesn't go on in that agent's session;
-// a manual round whose last fallback hits its limit bounces straight back to the already-limited primary agent instead of waiting.
+// a manual round whose last fallback hits its limit bounces straight back to the already-limited primary agent instead of waiting;
+// a manual round that failed for another reason keeps bypassing usage limits on automatic retries instead of waiting for the reset.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -332,6 +333,33 @@ test("a reset time already past, or more than a week out, is a misread and holds
 test("a fallback has to be another registered agent", () => {
   assert.throws(() => parseRules(rulesWith({ a1: "nobody" }), 0, "UTC"), /fallback/);
   assert.throws(() => parseRules(rulesWith({ a1: "a1" }), 0, "UTC"), /fallback/);
+});
+
+test("a manual round that failed for another reason stops bypassing usage limits on automatic retries", () => {
+  const it = hub();
+  it.message("#1");
+  let job = it.claim();
+  assert.equal(job?.agent.id, "a1");
+  for (const expectedAgent of ["a1", "a2", "a3"]) {
+    if (expectedAgent !== "a1") {
+      job = it.claim();
+      assert.equal(job?.agent.id, expectedAgent);
+    }
+    it.act("finish", job.run, job.token, it.limited(24 * 60));
+  }
+  it.act("cancel", job.run);
+  const { run } = it.act("runRule", "意见", "owner", { subject: "#2" });
+  const attempt = it.claim();
+  assert.deepEqual([attempt?.run, attempt?.agent.id], [run, "a1"], "the owner's one shot may try a held agent");
+  it.act("finish", attempt.run, attempt.token, { outcome: "failed", error: "网络断了" });
+  it.pass(5);
+  assert.equal(it.claim(), null, "an automatic retry must not keep the owner's exception to the usage limit");
+  assert.equal(it.run(run).state, "queued");
+  assert.equal(it.run(run).manual, null, "the retry is no longer a manual round");
+  it.pass(24 * 60);
+  const resumed = it.claim();
+  assert.deepEqual([resumed?.run, resumed?.agent.id], [run, "a1"], "after the limit resets the round goes on normally");
+  it.check();
 });
 
 test("a manual round waits when its last fallback hits a limit and every agent is held", () => {

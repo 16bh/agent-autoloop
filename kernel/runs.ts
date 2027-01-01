@@ -271,7 +271,9 @@ function retryLater(draft: Draft, run: Row, result: Result) {
   put(draft, "runs", id, {
     state: "queued",
     not_before: iso(notBefore),
-    ...(manual && { manual: 1 }),
+    // The owner's held-agent exception belongs to the one round they asked for. Keep it only when
+    // that round was queued behind this failed one; later automatic retries must respect the limit again.
+    manual: manual ? 1 : null,
     ...parked,
     ...failure,
   });
