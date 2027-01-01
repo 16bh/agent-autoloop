@@ -289,3 +289,36 @@ test("a clean review cannot cover a later required deletion of internal prose", 
   assert.deepEqual(await check(head, true, []), { changed: true });
   assert.deepEqual(await check(head, false, ["docs.md"]), { changed: true });
 });
+
+test("a clean source-routed review cannot cover a later deletion of internal prose", async (t) => {
+  const { root, repo, main, file, commit } = setup(t);
+  file("other.ts", "already reviewed");
+  const first = commit();
+  const policy = sharedPolicy({
+    trusted_submitters: [42],
+    reviewers: { audit: { model: "m", effort: "high" } },
+    agents: { builder: ["audit"] },
+    default: ["audit"],
+  });
+  const base = ledger("");
+  const body = base.append(renderRound(base, "audit/m", ["high"], first, []));
+  const proof = ledger(body).rounds[0].digest;
+  const check = (sha: string) =>
+    reviewDelivery(join(repo, ".git"), root, main, { number: 7, head: { sha }, body, labels: [] }, config, {
+      api: async () => assert.fail("no writes during verification"),
+      reviewerId: () => 42,
+      policy,
+      verifyOnly: true,
+      reviewByAgent: true,
+      statuses: (h) => [
+        { context: "delivery-agent/7", state: "success", description: "builder", creator: { id: 42 } },
+        ...(h === first
+          ? [{ context: "delivery-round/7/1", state: "success", description: proof, creator: { id: 42 } }]
+          : []),
+      ],
+    });
+  assert.deepEqual(await check(first), []);
+  rmSync(join(repo, "docs.md"));
+  const head = commit();
+  assert.deepEqual(await check(head), { changed: true });
+});

@@ -424,7 +424,7 @@ export async function reviewDelivery(
     }
     // A covered policy only reviews genuinely new changes, including on a clean rebase.
     if (!diff?.paths.length) return [];
-    const requiredDeletion = reviewOnlyLabel || (!byAgent && (contentMode ? highRisk : diff.mustReview));
+    const requiredDeletion = reviewOnlyLabel || byAgent || (contentMode ? highRisk : diff.mustReview);
     if (!diff.needsReview && !requiredDeletion) return [];
     outstanding = diff;
   } else if (latestRound?.actionable) {
