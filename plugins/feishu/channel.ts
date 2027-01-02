@@ -72,11 +72,10 @@ export function render(card: Card) {
     elements: [{ tag: "div", text: { tag: "plain_text", content: label } }],
   });
   const afterwards = outcome ? [{ tag: "markdown", content: `**${outcome}**` }] : [];
-  const noteSaid =
-    card.kind === "notice" && card.answer
-      ? [{ tag: "div", text: { tag: "plain_text", content: `处理说明：${card.answer}` } }]
-      : [];
   const notice = card.kind === "notice";
+  const label = notice ? "处理说明" : card.choice !== null ? "补充说明" : "";
+  const noteSaid =
+    label && card.answer ? [{ tag: "div", text: { tag: "plain_text", content: `${label}：${card.answer}` } }] : [];
   // Both forms submit `note`; an ask uses it as the answer, a notice records it when closing the card.
   const textForm = [
     {
