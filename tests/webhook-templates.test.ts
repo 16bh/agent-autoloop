@@ -7,6 +7,19 @@ import { once } from "node:events";
 import { test } from "node:test";
 import webhook from "../plugins/webhook/channel.ts";
 import { payload } from "../plugins/webhook/templates.ts";
+
+test("wecom: sentence punctuation after a bare address stays outside the link", () => {
+  const content = (text: string) => (payload("wecom", text) as any).markdown.content;
+  assert.equal(content("see https://example.com/a."), "see [打开链接](https://example.com/a).");
+  assert.equal(content("see https://example.com/a, then"), "see [打开链接](https://example.com/a), then");
+  assert.equal(content('\"https://example.com/a\"'), '\"[打开链接](https://example.com/a)\"');
+  assert.equal(content("(https://example.com/a)"), "([打开链接](https://example.com/a))");
+  assert.equal(
+    content("https://en.wikipedia.org/wiki/Foo_(bar) end"),
+    "[打开链接](https://en.wikipedia.org/wiki/Foo_(bar)) end",
+  );
+});
+
 test("templates reject text beyond vendor limits instead of losing the answer link", () => {
   assert.throws(() => payload("discord", "x".repeat(2001)));
   assert.throws(() => payload("wecom", "字".repeat(683)));
