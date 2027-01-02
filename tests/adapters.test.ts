@@ -199,6 +199,20 @@ test("Claude Code: at its usage limit it says when that resets", () => {
   assert.equal(other.limitedUntil, undefined, "any other error is retried as before");
 });
 
+test("Claude Code: a usage limit with background tasks still reports its reset time", () => {
+  const limit = {
+    type: "rate_limit_event",
+    rate_limit_info: { status: "rejected", resetsAt: 1793944200, rateLimitType: "five_hour" },
+    session_id: "s",
+  };
+  const words = "You've hit your 5-hour limit · resets 1:50pm (Asia/Shanghai)";
+  const refused = { ...said(words, 2), is_error: true, api_error: "usage_limit_reached", api_error_status: 429 };
+  const output = stream(init, tasks("t1"), limit, refused);
+  assert.deepEqual(claude.read(output, null, ""), { session: "s", started: true }, "still running");
+  const reading = claude.read(output, 1, "");
+  assert.deepEqual([reading.error, reading.limitedUntil], [words, "2026-11-06T05:50:00.000Z"]);
+});
+
 test("Claude Code: the raw messages of a broken run aren't the reason it failed", () => {
   assert.equal(claude.read(stream(init, tool, toolResult), 1, "连接断了").error, "连接断了");
   assert.doesNotMatch(claude.read(stream(init, tool, toolResult), 1, "").error!, /机密|tool_result/);

@@ -80,7 +80,9 @@ export default {
       (message) => ["assistant", "user"].includes(message?.type) || message?.subtype === "init",
     );
     const tasks = messages.findLast((message) => message?.subtype === "background_tasks_changed")?.tasks ?? [];
-    if (!result || another || (tasks.length && code !== 0)) {
+    // A null code means the process is still running. Only a real exit can settle a provisional limit.
+    const exitedAtLimit = code !== null && code !== 0 && result?.api_error === "usage_limit_reached";
+    if (!result || another || (tasks.length && code !== 0 && !exitedAtLimit)) {
       // Its messages are what it was doing, not what went wrong.
       return code === null
         ? known
@@ -113,7 +115,7 @@ export default {
             .findLast((block) => block !== undefined)
         : undefined;
     const text = carried === undefined ? said : `${said}\n\n${carried}`;
-    if (result.is_error || result.subtype !== "success") {
+    if (result.is_error || result.subtype !== "success" || exitedAtLimit) {
       const error = said.split("\n")[0] || result.errors?.[0] || result.subtype || "没留下结果";
       return { ...known, usage, sessionUsage, finished: true, error, ...limitedUntil(messages, result) };
     }
