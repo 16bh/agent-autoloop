@@ -666,10 +666,14 @@ test("a failed send is retried further and further apart, then given up within t
 
 test("a channel that takes a card and never reports stops getting it: after the last try, or once an hour is up", () => {
   clean();
+  const failure = (minute: number) =>
+    stateOf(at(minute)).channels.find((channel) => channel.id === "chat")!.lastFailure;
   const id = tell("source:app:k", "应用", "周报", at(0)).card;
   for (const minute of [0, 1, 2, 3, 4, 5, 6, 7, 8])
     assert.equal(nextCard("chat", at(minute))?.id, id, `try at ${minute}`);
+  assert.equal(failure(8), undefined, "the last attempt is still in flight");
   assert.equal(nextCard("chat", at(9)), null, "that was the last try");
+  assert.deepEqual(failure(9), { card: id, tries: 9, error: "未收到通道的送达确认", givenUp: true });
   const givenUp = (channel: string) =>
     one<{ given_up: number }>("SELECT given_up FROM deliveries WHERE channel = ?", [channel])?.given_up;
   assert.equal(givenUp("chat"), 1);
@@ -680,7 +684,10 @@ test("a channel that takes a card and never reports stops getting it: after the 
   assert.equal(nextCard("chat", at(60))?.id, asking);
   assert.equal(nextCard("chat", at(60 + 58)), null, "too late for a channel to drop a repeat");
   assert.equal(givenUp("chat"), 1);
+  assert.deepEqual(failure(118), { card: asking, tries: 1, error: "未收到通道的送达确认", givenUp: true });
   assert.equal(nextCard("plain", at(60 + 58))?.id, asking, "the channel that hasn't come still gets it");
+  delivered("chat", asking, 1, "om_1", at(119));
+  assert.equal(failure(119), undefined, "a late acknowledgement clears the warning");
 });
 
 test("closing a card that isn't there, or reporting a failure on one the channel doesn't have, is refused", () => {

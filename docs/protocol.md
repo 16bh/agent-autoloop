@@ -343,7 +343,7 @@ POST /v1/runs/12/cancel     {}
 
 `agents` 里每一项多一个 `limited`：用量到上限、还没到恢复时间时是 `{ "until", "reason", "since" }`（`reason` 是 Agent 的原话），否则是 `null`。写了替补的还带 `fallback`：替补 Agent 的编号。
 
-`channels` 里的 `online` 只说明通道程序还在来领卡片，不说明卡片送到了：最近一张卡片没送到时，这个通道多一项 `lastFailure`（`card`、`tries`、通道报的 `error`，`givenUp` 表示试满了一小时、已经放弃；卡片在送到前被结掉也不会再发），送到了或还没发过就没有这一项，`agent-autoloop doctor` 照它提醒。
+`channels` 里的 `online` 只说明通道程序还在来领卡片，不说明卡片送到了。最近一张卡片投递报错，或中台停止重试仍未收到送达确认时，这个通道多一项 `lastFailure`（`card`、`tries`、`error`、`givenUp`），`agent-autoloop doctor` 照它提醒。`givenUp` 表示重试次数或时间已用完；卡片在送到前被结掉也不会再发。`error` 优先显示通道报的原因，没有原因时提示“未收到通道的送达确认”，这不代表消息一定没送到。收到送达确认后或还没发过时没有这一项。
 
 整份状态在同一个快照里读出，`seq` 是那时的日志序号：自己做看板的，先取状态，再从 `GET /v1/stream?after=<seq>` 接着读，不漏也不重。`cards`、`recentCards` 在这里多带两项：`lane` 是卡片所在的事项（写了 `parallel` 的规则是事件的对象，别的规则是空字符串），`about` 是提问时留给接着干的那一轮的说明。通道拿得到 `lane`，拿不到 `about`；卡片页两项都拿不到。`lines`、`runs`、`cards`、`recentCards` 的每一项还带规则的 `tags`（见上面规则一节）。`blocked` 列出最近 20 条因为超过处理链上限而记录、没有派发的事件，带上层数、上限和发出它的轮次；这些事件不再混进 `unrouted` 的“没有规则接”列表。旧客户端忽略这些字段即可。
 

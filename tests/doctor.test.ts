@@ -103,6 +103,12 @@ test("doctor reports a channel's last card that wasn't delivered and whether it 
         online: true,
         lastFailure: { card: 9, tries: 1, error: "timeout", givenUp: false },
       },
+      {
+        id: "desktop",
+        name: "桌面",
+        online: true,
+        lastFailure: { card: 8, tries: 1, error: "未收到通道的送达确认", givenUp: true },
+      },
     ],
   };
   const server = spawn(
@@ -136,8 +142,9 @@ test("doctor reports a channel's last card that wasn't delivered and whether it 
   );
 
   const done = doctor({ AGENT_AUTOLOOP_HOME: configured });
-  assert.match(done.stdout, /聊天最近一张卡片（#12）没送到：session not ready（试了 3 次，已经不再重试）/);
+  assert.match(done.stdout, /桌面最近一张卡片（#8）投递异常：未收到通道的送达确认（试了 1 次，已经不再重试）/);
+  assert.match(done.stdout, /聊天最近一张卡片（#12）投递异常：session not ready（试了 3 次，已经不再重试）/);
   const plain = done.stdout.split("\n").find((line) => line.includes("文字最近一张卡片"))!;
-  assert.match(plain, /文字最近一张卡片（#9）没送到：timeout（试了 1 次）/);
+  assert.match(plain, /文字最近一张卡片（#9）投递异常：timeout（试了 1 次）/);
   assert.doesNotMatch(plain, /不再重试/);
 });

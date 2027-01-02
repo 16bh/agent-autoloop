@@ -282,11 +282,12 @@ export function stateOf(
         "SELECT card_id, tries, error, given_up FROM deliveries WHERE channel = ? ORDER BY card_id DESC LIMIT 1",
         [id],
       );
-      const lastFailure = last?.error
+      const error = last?.error || (last?.given_up && last.tries > 0 ? "未收到通道的送达确认" : null);
+      const lastFailure = error
         ? {
             card: last.card_id as number,
             tries: last.tries as number,
-            error: last.error as string,
+            error: error as string,
             givenUp: !!last.given_up,
           }
         : undefined;
