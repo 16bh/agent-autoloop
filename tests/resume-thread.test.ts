@@ -455,3 +455,61 @@ test("a withheld retry respects the owner's cancellation of the lost round", () 
   assert.equal(retry.sessionBusy, undefined);
   it.check();
 });
+
+test("a waiting answer retry keeps its own resume session when another answer arrives", () => {
+  const it = hub();
+  const asks = (key: string) => [{ key, title: "选哪个", text: "x", options: ["甲", "乙"] }];
+  it.message();
+  let job = it.claim();
+  it.act("finish", job.run, job.token, { outcome: "done", session: "S1", ask: asks("c1") });
+  it.message();
+  job = it.claim();
+  it.act("finish", job.run, job.token, { outcome: "done", session: "S2", ask: asks("c2") });
+  const cards = it
+    .cards()
+    .filter((card) => card.kind === "ask")
+    .sort((a, b) => a.id - b.id);
+  it.act("answer", cards[0].id, { choice: 0 });
+  let round = it.claim();
+  assert.deepEqual([round.agent.id, round.session], ["a1", "S1"]);
+  it.act("finish", round.run, round.token, { outcome: "failed", error: "adapter unavailable" });
+  assert.deepEqual([it.run(round.run).session, it.run(round.run).resume], [null, "S1"]);
+  it.act("answer", cards[1].id, { choice: 0 });
+  it.pass(5);
+  const retried = it.claim();
+  assert.deepEqual([retried.run, retried.session], [round.run, "S1"]);
+  assert.deepEqual(
+    retried.context.answers.map((answer: { card: number }) => answer.card),
+    cards.map((card) => card.id),
+  );
+  it.check();
+});
+
+test("a failed answer round merging a waiting answer keeps its own resume session", () => {
+  const it = hub();
+  const asks = (key: string) => [{ key, title: "选哪个", text: "x", options: ["甲", "乙"] }];
+  it.message();
+  let job = it.claim();
+  it.act("finish", job.run, job.token, { outcome: "done", session: "S1", ask: asks("c1") });
+  it.message();
+  job = it.claim();
+  it.act("finish", job.run, job.token, { outcome: "done", session: "S2", ask: asks("c2") });
+  const cards = it
+    .cards()
+    .filter((card) => card.kind === "ask")
+    .sort((a, b) => a.id - b.id);
+  it.act("answer", cards[0].id, { choice: 0 });
+  const running = it.claim();
+  assert.equal(running.session, "S1");
+  it.act("answer", cards[1].id, { choice: 0 });
+  it.act("finish", running.run, running.token, { outcome: "failed", error: "adapter unavailable" });
+  assert.equal(it.run(running.run).resume, "S1");
+  it.pass(5);
+  const retried = it.claim();
+  assert.deepEqual([retried.run, retried.session], [running.run, "S1"]);
+  assert.deepEqual(
+    retried.context.answers.map((answer: { card: number }) => answer.card),
+    cards.map((card) => card.id),
+  );
+  it.check();
+});

@@ -29,7 +29,7 @@ export function enqueue(
     add(draft, "runs", { rule: rule.name, agent: rule.to, grp: rule.group, lane, state: "queued", ...stamps });
   put(draft, "run_events", `${run.id}:${event}`, { run_id: run.id, event_id: event });
   // A round waiting to try again in a session of its own goes on in that one, with its agent.
-  if (going && !run.session) put(draft, "runs", run.id, { resume: going.session, agent: going.agent });
+  if (going && !run.session && !run.resume) put(draft, "runs", run.id, { resume: going.session, agent: going.agent });
   return run.id as number;
 }
 

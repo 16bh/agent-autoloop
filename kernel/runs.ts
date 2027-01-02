@@ -282,7 +282,8 @@ function retryLater(draft: Draft, run: Row, result: Result) {
     ...failure,
   });
   // As kept by finish: the session can come in only with the result, after the row given here was read.
-  const own = draft.view.get("runs", id)!.session;
+  const current = draft.view.get("runs", id)!;
+  let own = current.session ?? current.resume;
   for (const other of waiting) {
     for (const link of rows(draft.view, "run_events", { run_id: other.id })) {
       put(draft, "run_events", `${id}:${link.event_id}`, { run_id: id, event_id: link.event_id });
@@ -290,7 +291,10 @@ function retryLater(draft: Draft, run: Row, result: Result) {
     }
     remove(draft, "runs", other.id);
     // A session goes with the agent that has it, and this round's own comes first.
-    if (other.resume && !own) put(draft, "runs", id, { resume: other.resume, agent: other.agent });
+    if (other.resume && !own) {
+      put(draft, "runs", id, { resume: other.resume, agent: other.agent });
+      own = other.resume;
+    }
   }
   // Told on the third go only, so a go handed to a fallback is told like any other: skipped, it would never be told.
   // Check the merged round: a more urgent event may have arrived while this attempt was running.
