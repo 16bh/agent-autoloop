@@ -219,6 +219,11 @@ export default async function feishu(channel: ChannelContext) {
           ? Number(words[1])
           : null;
     if (!Number.isInteger(cardId)) return;
+    // A submitted note may be omitted, but never discard a malformed value and close the notice.
+    if (event.form_value != null && event.form_value !== "") {
+      if (!form || typeof form !== "object" || Array.isArray(form)) return;
+      if (Object.keys(form).length && typeof form.note !== "string") return;
+    }
     const note = typeof form?.note === "string" ? form.note : undefined;
     const given: { choice?: number; by?: string; ref?: string; text?: string } = {
       by: event.operator_id,
@@ -230,7 +235,6 @@ export default async function feishu(channel: ChannelContext) {
       given.text = note;
     } else {
       // A notice's only option is that it's been handled, so submitting its form picks it.
-      // A malformed nonempty note must not close a card as if the owner had submitted an empty one.
       const emptyNote = named && event.form_value === "" && !event.action_value;
       const choice = Number.isInteger(value?.choice) ? value.choice : form || emptyNote ? 0 : null;
       if (choice === null) return;

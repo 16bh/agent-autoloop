@@ -489,6 +489,9 @@ test("feishu: an empty optional handling note still submits a notice", async () 
 case "$*" in
   *"event consume"*)
     echo '{"action_name":"handling_note_submit_8","action_tag":"button","action_value":"","form_value":"{","operator_id":"ou_me","message_id":"om_8"}'
+    echo '{"action_name":"handling_note_submit_8","action_value":"","form_value":"{\\"note\\":[\\"已处理\\"]}","operator_id":"ou_me","message_id":"om_8"}'
+    echo '{"action_name":"handling_note_submit_8","action_value":"","form_value":"[]","operator_id":"ou_me","message_id":"om_8"}'
+    echo '{"action_name":"handling_note_submit_8","action_value":"","form_value":"true","operator_id":"ou_me","message_id":"om_8"}'
     echo '{"action_name":"ask_text_submit_7","action_tag":"button","action_value":"","form_value":"","operator_id":"ou_me","message_id":"om_7"}'
     echo '{"action_name":"handling_note_submit_9","action_tag":"button","action_value":"","form_value":"","operator_id":"ou_me","message_id":"om_9"}'
     exec sleep 30 ;;
