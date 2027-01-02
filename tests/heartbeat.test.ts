@@ -453,3 +453,26 @@ test("polling the doors over and over writes nothing, while a cancel and a new j
   assert.notEqual(next.job.run, job.run);
   assert.equal(beenSeen(), seen, "a worker asking with a run in hand");
 });
+
+test("a silent channel wakes the clock once, recovers and can fail again", () => {
+  const hub = new Hub();
+  const notices = () => rows(hub.view, "cards", { state: "open" }).filter((card) => card.key.startsWith("channel:"));
+  hub.act("channelSeen", "chat");
+  hub.runTo(at(10));
+  assert.equal(notices().length, 0);
+  hub.runTo(at(40));
+  assert.equal(notices().length, 1);
+  hub.act("channelSeen", "chat");
+  assert.equal(notices().length, 0);
+  hub.runTo(at(51));
+  assert.equal(notices().length, 1);
+  hub.act("rules", { ...rules, channels: {} });
+  assert.equal(notices().length, 0);
+});
+
+test("an issued channel key with no poll also wakes the clock", () => {
+  const hub = new Hub();
+  hub.act("key", "channel", "chat", "test");
+  hub.runTo(at(11));
+  assert.equal(rows(hub.view, "cards", { state: "open" }).length, 1);
+});

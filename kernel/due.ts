@@ -49,6 +49,18 @@ export function* workerWatch(view: View, now: number, runs = activeRuns(view)) {
   }
 }
 
+// A channel can go silent even when there are no jobs. Its key is the first
+// point at which a newly registered channel could have contacted us.
+export function* channelWatch(view: View) {
+  for (const [id, channel] of Object.entries(configuration(view)?.channels ?? {})) {
+    const stamp = view.get("seen", `channel:${id}`)?.seen_at ?? view.get("keys", `channel:${id}`)?.created_at;
+    if (!stamp) continue;
+    const key = `channel:${id}:offline:${stamp}`;
+    if (!rows(view, "cards", { key }, 1, true).length)
+      yield { id, name: channel.name, key, until: Date.parse(stamp) + OFFLINE_AFTER };
+  }
+}
+
 export function deadlines(view: View, now: number) {
   const due: Record<string, Row> = {};
   const add = (kind: string, key: string, at: number) => {
@@ -78,5 +90,6 @@ export function deadlines(view: View, now: number) {
     if (offline) add("offline", worker, Math.max(now, offline.until + 1));
     for (const { run, until } of leases) add("lease", String(run.id), Math.max(now, until + 1));
   }
+  for (const { id, until } of channelWatch(view)) add("channel", id, Math.max(now, until + 1));
   return due;
 }

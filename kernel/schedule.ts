@@ -3,7 +3,7 @@ import { closeOpen, notify } from "./cards.ts";
 import { digest } from "./credentials.ts";
 import { latestBefore, nextRun, parseCron } from "./cron.ts";
 import { put, ruleNamed, remove, threadOf, type Draft } from "./draft.ts";
-import { MINUTE, SEEN_EVERY, workerWatch } from "./due.ts";
+import { channelWatch, MINUTE, SEEN_EVERY, workerWatch } from "./due.ts";
 import { Conflict, InputError, NotFound } from "./errors.ts";
 import { carried, enqueue, enqueueSubject, recordEvent } from "./events.ts";
 import { iso, rows, type Row, type Table } from "./evolve.ts";
@@ -24,6 +24,9 @@ function justSeen({ now }: Draft, row?: Row) {
 /** Notices what has gone quiet: a worker that stopped coming, a run its worker stopped mentioning. */
 function sweep(draft: Draft) {
   const { now } = draft;
+  for (const { key, name, until } of channelWatch(draft.view)) {
+    if (now > until) notify(draft, key, "通知通道没连上", `${name} 已超过 10 分钟没连上中台，请检查通道程序。`);
+  }
   for (const { worker, fresh, leases, seen, waiting, offline } of workerWatch(draft.view, now)) {
     if (fresh) closeOffline(draft, worker);
     for (const { run, until } of leases) {
@@ -155,6 +158,10 @@ const pauseView = ({ by, reason, since, until }: Row) => ({ by, reason, since, u
 export const scheduleInputs = {
   rules(draft: Draft, rules: Rules) {
     put(draft, "config", "rules", { value: rules, version: draft.seq });
+    for (const id of Object.keys(draft.rules?.channels ?? {})) {
+      if (!Object.hasOwn(rules.channels, id))
+        closeOpen(draft, (key) => key.startsWith(`channel:${id}:offline:`), "已移除");
+    }
     // A schedule's next moment was worked out on the old zone's clock. Forgetting the cron it was counted for has the next
     // tick count again from then, as for a changed cron; this input's own clock isn't the tick's.
     if (draft.rules && rules.timezone !== draft.rules.timezone) {
@@ -193,6 +200,7 @@ export const scheduleInputs = {
   },
   channelSeen(draft: Draft, name: string) {
     if (justSeen(draft, draft.view.get("seen", `channel:${name}`))) return;
+    closeOpen(draft, (key) => key.startsWith(`channel:${name}:offline:`), "连上了");
     put(draft, "seen", `channel:${name}`, { kind: "channel", name, seen_at: draft.at });
   },
   sweep,
