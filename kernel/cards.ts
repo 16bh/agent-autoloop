@@ -39,7 +39,7 @@ export function closeOpen(draft: Draft, matches: (key: string) => boolean, resul
 }
 
 export function createCard(draft: Draft, spec: Row, thread?: { rule: string; lane: string }) {
-  const match = { key: spec.key, ...thread, ...(!spec.once && { state: "open" }) };
+  const match = { key: spec.key, kind: spec.kind, ...thread, ...(!spec.once && { state: "open" }) };
   const [existing] = rows(draft.view, "cards", match, 1, true);
   if (existing) return { card: existing.id, duplicate: true };
   const { once, run, options, fyi, quiet, ...fields } = spec;

@@ -102,6 +102,44 @@ test("the same question isn't asked twice while it's open, and can be asked agai
   assert.equal(all("SELECT id FROM cards").length, 3);
 });
 
+test("a notice and a question with the same key do not replace each other", () => {
+  const key = "same-matter";
+  const notice = { title: "准备发布", text: "检查完了", key };
+  clean();
+  ingest("app", note(1), at(0));
+  let job = claim("w1", at(0))!;
+  finish(job.run, job.token, { outcome: "done", notice: [notice] }, at(0));
+  ingest("app", note(1, "ask"), at(1));
+  job = claim("w1", at(1))!;
+  finish(job.run, job.token, { outcome: "done", ask: [{ ...question, key }] }, at(1));
+  assert.deepEqual(
+    all<{ kind: string }>("SELECT kind FROM cards ORDER BY id").map((card) => card.kind),
+    ["notice", "ask"],
+    "an open notice does not swallow a later question with the same key",
+  );
+
+  clean();
+  ingest("app", note(2), at(0));
+  job = claim("w1", at(0))!;
+  finish(job.run, job.token, { outcome: "done", ask: [{ ...question, key }], notice: [notice] }, at(0));
+  assert.deepEqual(
+    all<{ kind: string }>("SELECT kind FROM cards ORDER BY id").map((card) => card.kind),
+    ["ask", "notice"],
+    "a question does not swallow a notice with the same key in the same receipt",
+  );
+
+  clean();
+  ingest("app", note(3), at(0));
+  job = claim("w1", at(0))!;
+  const info = { ...notice, fyi: true };
+  finish(job.run, job.token, { outcome: "done", ask: [{ ...question, key }], notice: [info, info] }, at(0));
+  assert.deepEqual(
+    all<{ kind: string }>("SELECT kind FROM cards ORDER BY id").map((card) => card.kind),
+    ["ask", "notice"],
+    "a same-key question does not suppress the one FYI for this run",
+  );
+});
+
 test("an empty optional key falls back to the card's words instead of merging different questions", () => {
   for (const key of ["", "   "]) {
     clean();

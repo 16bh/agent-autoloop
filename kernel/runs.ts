@@ -122,7 +122,7 @@ function cardFromReceipt(draft: Draft, run: Row, { source, session, hops }: Orig
   const origin = { source, agent: run.agent, session, run: run.id };
   const key = `thread:${run.rule}:${run.lane}:${name}`;
   // Closed as it's made, nothing open stops it coming again: a run trying again says it once.
-  if (fyi && rows(draft.view, "cards", { key, run_id: run.id }, 1).length) return;
+  if (fyi && rows(draft.view, "cards", { key, run_id: run.id, kind }, 1).length) return;
   // Keep the stored key for existing cards. Colons can occur in any part, so compare the thread separately too.
   const spec = { ...card, hops, key, kind, fyi, quiet, ...threadOf(run), ...origin };
   createCard(draft, spec, { rule: run.rule, lane: run.lane });
